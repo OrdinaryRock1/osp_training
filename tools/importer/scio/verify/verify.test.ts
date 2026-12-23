@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { workPaths } from '../../workdir';
+import { noteSkip } from '../../skipNotice';
 import { bridgeTest } from '../bridge';
 import {
   bagDiff,
@@ -352,6 +353,16 @@ describe('brána publikace (zastaralá zpráva, FAIL, REVIEW)', () => {
 const hasTool = await resolvePoppler().then(
   () => true,
   () => false,
+);
+
+noteSkip(
+  !hasTool,
+  'Poppler (pdftotext, pdftoppm) nebyl nalezen, proto se přeskočí kontroly nad skutečnými PDF.',
+);
+noteSkip(
+  !existsSync(resolve('docs')) ||
+    !readdirSync(resolve('docs')).some((f) => /^OSP_.*\.pdf$/.test(f)),
+  'zdrojová PDF (docs/OSP_*.pdf) nejsou v gitu, proto se přeskočí kontroly nad skutečnými PDF.',
 );
 
 interface Scenario {

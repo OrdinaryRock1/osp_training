@@ -22,6 +22,7 @@ import {
 } from './pipeline';
 import { PublishError, publishContent, publishKey } from './publish';
 import { reconstructSimple } from './reconstructSimple';
+import { noteSkip } from './skipNotice';
 import { questionHtml, type Renderer } from './render';
 import { contentReviewHtml, keyReviewHtml } from './reports';
 import {
@@ -637,6 +638,8 @@ const EDGE_PATHS = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
 ];
 const hasEdge = EDGE_PATHS.some((p) => existsSync(p));
+
+noteSkip(!hasEdge, 'Microsoft Edge nebyl nalezen, proto se přeskočí vykreslení v prohlížeči.');
 
 describe.skipIf(!hasEdge)('vykreslení v prohlížeči', () => {
   it(

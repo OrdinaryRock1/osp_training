@@ -22,6 +22,7 @@ import {
   type TextRun,
 } from './layout';
 import { ANALYTIC_INSTRUCTION_BODY, isAnalyticInstructionText } from './instructionText';
+import { noteSkip } from '../skipNotice';
 import { checkCover, contentReviewHtml, keyReviewHtml, testIdFromFileName } from './run';
 import { analyzeStructure, buildLines, findFrames, splitParagraphs, type Line } from './structure';
 
@@ -380,6 +381,11 @@ const pdfs = existsSync(docsDir)
       .filter((f) => /^OSP_.*\.pdf$/.test(f))
       .sort()
   : [];
+
+noteSkip(
+  pdfs.length === 0,
+  'zdrojová PDF (docs/OSP_*.pdf) nejsou v gitu, proto se přeskočí testy nad skutečnými SCIO PDF.',
+);
 
 describe.skipIf(pdfs.length === 0)('skutečná SCIO PDF v docs/', () => {
   for (const file of pdfs) {
