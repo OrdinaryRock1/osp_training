@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import type { Page } from 'playwright-core';
 
 /** tsx (esbuild) vkládá do funkcí pomocnou `__name`, kterou prohlížeč nezná. */
@@ -36,6 +37,10 @@ export interface RenderedQuestion {
   stem: RenderedText[];
   headings: Array<RenderedText & { group: string }>;
   options: RenderedOption[];
+  /** Text (bez mezer) každého odstavce zadání a kontextů v pořadí; možnosti a tabulky mimo. */
+  paragraphs: string[];
+  /** Text odstavců, kontextů a možností s mezerami (jen sloučené do jedné), v pořadí. */
+  spaced: string[];
   /** Vložené výřezy: PNG (z data URI) a velikost, v jaké se zobrazí. */
   crops: Array<{ id: string; src: string; shownWidth: number; naturalWidth: number }>;
   layout: {
@@ -49,29 +54,52 @@ export interface RenderedQuestion {
 }
 
 /**
- * Přečte z vykresleného HTML to, co je v obrázku skutečně vidět: texty (bez mezer), formátování
- * po znacích, vzhled možností a geometrii (přetečení, překryv). Běží v prohlížeči.
+ * Počká na písma a dekódování obrázků, aby se snímek stránky nepořídil v nedokončeném stavu:
+ * všechna písma načtená, každý obrázek načtený a dekódovaný a dvě dokončená vykreslení.
  */
-/** Počká na písma a dekódování obrázků, aby se snímek stránky nepořídil v nedokončeném stavu. */
 export async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    await Promise.all(Array.from(document.images).map((i) => i.decode().catch(() => undefined)));
+    const images = Array.from(document.images);
+    await Promise.all(
+      images.map(async (i) => {
+        if (!i.complete) await new Promise((r) => i.addEventListener('load', r, { once: true }));
+        await i.decode().catch(() => undefined);
+      }),
+    );
     await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   });
 }
 
+/** Nejvýše tolik snímků, než se vzdá hledání dvou shodných po sobě jdoucích. */
+const MAX_CAPTURES = 6;
+
 /**
  * Snímek otázky. První snímek po načtení stránky se někdy liší (rastrování se dokončí až po něm),
- * proto se první zahodí a použije se druhý.
+ * proto se zahodí. Chromium navíc výjimečně přeškáluje zmenšený výřez o jednu úroveň šedi v několika
+ * pixelech jinak (zjištěno u jediného z 600 vykreslení při velké zátěži), proto se použije až snímek,
+ * který se shoduje s předchozím (bajt po bajtu). Nestabilní vykreslení je chyba, ne tichý snímek.
  */
 export async function snapshot(page: Page, path?: string): Promise<Buffer> {
   await settle(page);
   const target = page.locator('#question');
   await target.screenshot({ type: 'png' });
-  return target.screenshot({ type: 'png', ...(path ? { path } : {}) });
+  let prev = await target.screenshot({ type: 'png' });
+  for (let i = 1; i < MAX_CAPTURES; i++) {
+    const cur = await target.screenshot({ type: 'png' });
+    if (cur.equals(prev)) {
+      if (path) await writeFile(path, cur);
+      return cur;
+    }
+    prev = cur;
+  }
+  throw new Error('Vykreslení otázky není stabilní (po sobě jdoucí snímky se liší).');
 }
 
+/**
+ * Přečte z vykresleného HTML to, co je v obrázku skutečně vidět: texty (bez mezer), formátování
+ * po znacích, vzhled možností a geometrii (přetečení, překryv). Běží v prohlížeči.
+ */
 export async function extractRendered(page: Page): Promise<RenderedQuestion> {
   await defineNameHelper(page);
   return page.evaluate(() => {
@@ -200,6 +228,13 @@ export async function extractRendered(page: Page): Promise<RenderedQuestion> {
           ...fmt(text),
         };
       }),
+      paragraphs: Array.from(q.querySelectorAll('p'))
+        .filter((e) => !e.closest('li.option') && !e.closest('.cols') && !e.closest('table'))
+        .map((e) => ws(e.textContent ?? ''))
+        .filter((t) => t !== ''),
+      spaced: Array.from(q.querySelectorAll('p, li.option .text, .stem-part, .context'))
+        .map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
+        .filter((t) => t !== ''),
       crops: Array.from(q.querySelectorAll('img[data-crop]')).map((i) => ({
         id: i.getAttribute('data-crop') ?? '',
         src: i.getAttribute('src') ?? '',

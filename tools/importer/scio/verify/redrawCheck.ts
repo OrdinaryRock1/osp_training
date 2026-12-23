@@ -2,7 +2,7 @@ import { charSpans } from '../charSpans';
 import { cutPx, type Box4, type RedrawSpec } from '../redraw';
 import type { Finding } from './checks';
 import type { CropRef } from './manifest';
-import { cutRegion, type Img } from './pixels';
+import { cutRegion, lineRuns, type Img } from './pixels';
 import type { Gray, PPage, PWord } from './poppler';
 import { canon, stripWs } from './source';
 
@@ -44,39 +44,6 @@ function specChars(spec: RedrawSpec, pageHeight: number): Span[] {
 }
 
 const centerOf = (w: PWord) => ({ x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 });
-
-/** Souvislé tmavé úseky (vodorovné, nebo svislé) dané nejmenší délky v pixelech. */
-function lineRuns(
-  img: Img,
-  horizontal: boolean,
-  minLen: number,
-  maxThick: number,
-): Array<{ a0: number; a1: number; at: number }> {
-  const dark = (x: number, y: number) => img.data[y * img.width + x]! < 140;
-  const major = horizontal ? img.height : img.width;
-  const minor = horizontal ? img.width : img.height;
-  const found: Array<{ a0: number; a1: number; at0: number; at1: number }> = [];
-  for (let at = 0; at < major; at++) {
-    let start = -1;
-    for (let v = 0; v <= minor; v++) {
-      const on = v < minor && (horizontal ? dark(v, at) : dark(at, v));
-      if (on && start < 0) start = v;
-      if (!on && start >= 0) {
-        if (v - start >= minLen) {
-          const prev = found.find(
-            (f) => f.at1 === at - 1 && Math.abs(f.a0 - start) <= 2 && Math.abs(f.a1 - (v - 1)) <= 2,
-          );
-          if (prev) prev.at1 = at;
-          else found.push({ a0: start, a1: v - 1, at0: at, at1: at });
-        }
-        start = -1;
-      }
-    }
-  }
-  return found
-    .filter((f) => f.at1 - f.at0 + 1 <= maxThick)
-    .map((f) => ({ a0: f.a0, a1: f.a1, at: (f.at0 + f.at1) / 2 }));
-}
 
 export async function checkRedraw(
   crop: CropRef,

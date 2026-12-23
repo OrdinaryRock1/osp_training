@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "testContentVersion": "<contentVersion testu, vůči kterému byl klíč ověřen>",
+  "keyVersion": "<verze klíče>",
+  "status": "unverified",
+  "verifiedAt": null,
+  "answers": {
+    "<question-id>": "<A | B | C | D | E>"
+  }
+}

@@ -323,6 +323,85 @@ function scoreOffset(ours: Img, theirs: Img, dx: number, dy: number, tol: number
   return { missing, extra, where, dx, dy };
 }
 
+/** Souvislé tmavé úseky (vodorovné, nebo svislé) dané nejmenší délky v pixelech. */
+export function lineRuns(
+  img: Img,
+  horizontal: boolean,
+  minLen: number,
+  maxThick: number,
+  threshold = 140,
+): Array<{ a0: number; a1: number; at: number }> {
+  const dark = (x: number, y: number) => img.data[y * img.width + x]! < threshold;
+  const major = horizontal ? img.height : img.width;
+  const minor = horizontal ? img.width : img.height;
+  const found: Array<{ a0: number; a1: number; at0: number; at1: number }> = [];
+  for (let at = 0; at < major; at++) {
+    let start = -1;
+    for (let v = 0; v <= minor; v++) {
+      const on = v < minor && (horizontal ? dark(v, at) : dark(at, v));
+      if (on && start < 0) start = v;
+      if (!on && start >= 0) {
+        if (v - start >= minLen) {
+          const prev = found.find(
+            (f) => f.at1 === at - 1 && Math.abs(f.a0 - start) <= 2 && Math.abs(f.a1 - (v - 1)) <= 2,
+          );
+          if (prev) prev.at1 = at;
+          else found.push({ a0: start, a1: v - 1, at0: at, at1: at });
+        }
+        start = -1;
+      }
+    }
+  }
+  return found
+    .filter((f) => f.at1 - f.at0 + 1 <= maxThick)
+    .map((f) => ({ a0: f.a0, a1: f.a1, at: (f.at0 + f.at1) / 2 }));
+}
+
+/**
+ * Rovné čáry zdroje (svislé i vodorovné, tenké a delší než ~5,5 b) musí být i v našem obrázku
+ * (po posunu `dx`, `dy` z porovnání). Absolutní hodnota, zlomková čára, odmocnina nebo pruh nad
+ * výrazem jsou kreslené čáry, které `pdftotext` nevidí; chybějící čára mění význam výrazu.
+ * Vrací popisy chybějících čar (pixely zdroje).
+ */
+export function missingLines(
+  ours: Img,
+  theirs: Img,
+  dx: number,
+  dy: number,
+  scale: number,
+): string[] {
+  const w = Math.max(ours.width, theirs.width) + 8;
+  const h = Math.max(ours.height, theirs.height) + 8;
+  const a = shifted(ours, dx, dy, w, h);
+  const b = shifted(theirs, 0, 0, w, h);
+  const minLen = Math.round(5.5 * scale);
+  const out: string[] = [];
+  // Čára zdroje musí mít v našem obrázku inkoust podél celé délky (±2 px napříč; jiný vykreslovač
+  // jinak vyhlazuje a posouvá čáru o zlomek pixelu).
+  const inkNear = (horizontal: boolean, at: number, v: number) => {
+    for (let d = -2; d <= 2; d++) {
+      const x = horizontal ? v : Math.round(at) + d;
+      const y = horizontal ? Math.round(at) + d : v;
+      if (x >= 0 && y >= 0 && x < w && y < h && a.data[y * w + x]! < 215) return true;
+    }
+    return false;
+  };
+  for (const horizontal of [false, true]) {
+    for (const t of lineRuns(b, horizontal, minLen, 5)) {
+      const len = t.a1 - t.a0 + 1;
+      let covered = 0;
+      for (let v = t.a0; v <= t.a1; v++) if (inkNear(horizontal, t.at, v)) covered++;
+      if (covered < 0.85 * len)
+        out.push(
+          horizontal
+            ? `vodorovná čára, x ${t.a0}–${t.a1}, y ${Math.round(t.at)} px`
+            : `svislá čára, x ${Math.round(t.at)}, y ${t.a0}–${t.a1} px`,
+        );
+    }
+  }
+  return out;
+}
+
 /** Okraj bílého místa mezi obsahem a hranou obrázku (pixely) nahoře, dole, vlevo, vpravo. */
 export function margins(
   img: Img,

@@ -82,7 +82,9 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] Zbylých 8 PDF: automatické výřezy a kontrola (viz výše), bez ručního přepisu.
 - [x] Leden 2025: instrukce na straně 12 je instrukce analytického oddílu (rozhodnutí uživatele); obecné pravidlo „shodný text na začátku analytického oddílu“ (`instructionText.ts`).
 - [x] Svislá čára u výrazu platí i pro zadání a kontextové výřezy (REVIEW, výřez se nepoužije, pokud není znakem v PDF, hranou tabulky nebo částí grafu); skupinová instrukce nepřechází přes hranici oddílu (oprava úniku instrukce slovních úloh do otázek 34–39) s testy.
-- [ ] Čeká na uživatele: květen A 2025 č. 44 a květen B 2025 č. 44 jsou REVIEW (nakreslená absolutní hodnota v zadání); rozhodnout, zda je povolit.
+- [x] Absolutní hodnota v zadání a kontextu: dvojice stejných nakreslených čar uzavírajících výraz je povolená (v možnostech zůstává přísné pravidlo); květen A i B 2025 č. 44 jsou převedené výřezem. Nová kontrola `figure-line` (každá nakreslená čára výrazu musí být i v obrázku) a test s odstraněnou čárou.
+- [x] Začátky odstavců z PDF (odrážky, „Tvrzení (1)/(2)“, očíslované položky) a kontrola `paragraph-start` v `scio:verify`; stabilní snímek (čekání na písma a obrázky, opakovaný snímek do shody) a shodné hashe dvou generací všech 9 testů.
+- [x] „Něk teré“ (květen 2026 A, č. 46–49): mezera doplněná pdf.js bez znaku mezery v PDF se nevkládá, pokud je odstup menší než 0,18 velikosti písma (`fakeSpaceItems` v `layout.ts`); nová kontrola `space-split` v `scio:verify` hlásí takové rozdělení, i když ho Poppler čte stejně; syntetické `answer-key.json` z fixtures a ukázky v `docs/examples` jsou v gitu, skutečné klíče a drafty ne.
 - [x] Tři otázky s tučným výrazem v možnosti (březen A 2026, duben A 2026, duben B 2026) se vykreslují znovu z dat PDF a ověřují proti Poppleru.
 - [ ] Čeká na uživatele: projít `tools/work/osp-2026-05-kveten-a/review/content-review.html`, vyplnit `content-confirmations.json`, pak `publish-content` (test zůstane „Připravuje se“, dokud se `verified` nepřepíše).
 - [ ] Potvrzení klíče po skupinách (otázky 7–9 a podobné) a bridge draftu klíče; bez toho nelze klíč publikovat.

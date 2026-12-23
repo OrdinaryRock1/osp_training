@@ -397,6 +397,14 @@ describe('planQuestion + finalizeCrops: svislá čára u výrazu v zadání', ()
     table?: boolean;
     /** Znak „|“ v textu a vedle něj nakreslená svislá čára. */
     glyphAndBar?: boolean;
+    /** Dvojice čar stejné výšky, polohy a tloušťky kolem samostatného běhu „y“ (absolutní hodnota). */
+    absPair?: boolean;
+    /** Totéž, ale druhá čára je kratší. */
+    unevenPair?: boolean;
+    /** Totéž, ale druhá čára je tlustší. */
+    thickPair?: boolean;
+    /** Dvojice čar a mezi nimi žádný text (výraz nebo jeho část je mimo). */
+    emptyPair?: boolean;
     /** Šikmá čára (odmocnina) daleko od nakreslené svislé čáry. */
     farOblique?: boolean;
     /** Šikmá čára přímo u nakreslené svislé čáry (součást obrázku). */
@@ -422,6 +430,12 @@ describe('planQuestion + finalizeCrops: svislá čára u výrazu v zadání', ()
         R(57, 698, 58, 709),
         R(60, 700, 75, 707),
       );
+    } else if (o.absPair || o.unevenPair || o.thickPair) {
+      runs.push(run('y', 49, 700, { symbol: true }), run('=10', 60, 700, { symbol: true }));
+      rects.push(R(49, 700, 54, 707), R(60, 700, 75, 707));
+    } else if (o.emptyPair) {
+      runs.push(run('y=10', 60, 700, { symbol: true }));
+      rects.push(R(60, 700, 85, 707));
     } else {
       runs.push(run('y=10', 49, 700, { symbol: true }));
       rects.push(R(49, 700, 74, 707));
@@ -429,6 +443,18 @@ describe('planQuestion + finalizeCrops: svislá čára u výrazu v zadání', ()
     if (o.drawnBars || o.table) {
       for (const bx of [44, 57]) rect({ x0: bx, y0: 698, x1: bx + 0.5, y1: 709 }, true);
     }
+    if (o.absPair)
+      for (const bx of [44, 57]) rect({ x0: bx, y0: 698, x1: bx + 0.5, y1: 709 }, true);
+    if (o.unevenPair) {
+      rect({ x0: 44, y0: 698, x1: 44.5, y1: 709 }, true);
+      rect({ x0: 57, y0: 698, x1: 57.5, y1: 705 }, true);
+    }
+    if (o.thickPair) {
+      rect({ x0: 44, y0: 698, x1: 44.5, y1: 709 }, true);
+      rect({ x0: 57, y0: 698, x1: 58, y1: 709 }, true);
+    }
+    if (o.emptyPair)
+      for (const bx of [44, 57]) rect({ x0: bx, y0: 698, x1: bx + 0.5, y1: 709 }, true);
     if (o.oneBar) rect({ x0: 44, y0: 698, x1: 44.5, y1: 709 }, true);
     if (o.glyphAndBar) rect({ x0: 80, y0: 698, x1: 80.5, y1: 709 }, true);
     if (o.farOblique || o.nearOblique) rect({ x0: 80, y0: 698, x1: 80.5, y1: 709 }, true);
@@ -479,10 +505,29 @@ describe('planQuestion + finalizeCrops: svislá čára u výrazu v zadání', ()
     expect(geo.every((g) => !('problem' in g))).toBe(true);
   });
 
-  it('dvě nakreslené svislé čáry kolem výrazu (absolutní hodnota tvary): REVIEW, výřez se nepoužije', () => {
+  it('dvě čáry, mezi kterými není celý výraz: REVIEW, výřez se nepoužije', () => {
     const { crops, geo } = stemCrops({ drawnBars: true });
     expect(crops[0]!.drawnBar).toBe(true);
     expect(geo.map((g) => ('problem' in g ? g.problem : '')).join(' ')).toMatch(/svislá čára/);
+  });
+
+  it('absolutní hodnota nakreslená dvojicí čar (stejná výška, poloha a tloušťka kolem výrazu): povolená', () => {
+    const { p, crops, geo } = stemCrops({ absPair: true });
+    expect(p.problems).toEqual([]);
+    expect(crops[0]!.drawnBar).toBe(false);
+    expect(geo.every((g) => !('problem' in g))).toBe(true);
+  });
+
+  it('dvojice čar různé výšky: REVIEW', () => {
+    expect(stemCrops({ unevenPair: true }).crops[0]!.drawnBar).toBe(true);
+  });
+
+  it('dvojice čar různé tloušťky: REVIEW', () => {
+    expect(stemCrops({ thickPair: true }).crops[0]!.drawnBar).toBe(true);
+  });
+
+  it('dvojice čar bez textu mezi nimi: REVIEW', () => {
+    expect(stemCrops({ emptyPair: true }).crops[0]!.drawnBar).toBe(true);
   });
 
   it('jedna nakreslená svislá čára: REVIEW, výřez se nepoužije', () => {
@@ -517,5 +562,62 @@ describe('planQuestion + finalizeCrops: svislá čára u výrazu v zadání', ()
   it('svislé čáry, které jsou okraji tabulky (dotýkají se vodorovných čar), jsou povolené', () => {
     const { crops } = stemCrops({ table: true });
     expect(crops[0]!.drawnBar).toBe(false);
+  });
+});
+
+describe('planQuestion: zarovnání řádků se značkou odstavce', () => {
+  const W = 595;
+  const H = 842;
+  const run = (str: string, x: number, y: number, w: number): TextRun => ({
+    str,
+    x,
+    y,
+    w,
+    size: 10,
+    font: 'ArialMT',
+    bold: false,
+    italic: false,
+    symbol: false,
+  });
+  const plan = (second: { x: number; w: number }) => {
+    const runs: TextRun[] = [
+      run('Je jednociferné číslo prvočíslo, když nejde o číslo složené?', 31, 720, 254),
+      run('Tvrzení (1) Číslo není dělitelné ani dvěma, ani třemi.', 42, 700, 158),
+      // střed druhého řádku leží přesně ve středu oblasti (jako vycentrovaný text)
+      run('Tvrzení (2) Číslo není dělitelné ani třemi, ani čtyřmi.', second.x, 680, second.w),
+    ];
+    ['A', 'B', 'C', 'D'].forEach((l, i) => {
+      const y = 640 - i * 22;
+      runs.push(run(`(${l})`, 31, y, 14), run('Možnost', 60, y, 35));
+    });
+    const layout: LayoutPage = {
+      page: 1,
+      width: W,
+      height: H,
+      runs,
+      fills: [],
+      strokes: [],
+      images: [],
+    };
+    const width = W * SCALE;
+    const height = H * SCALE;
+    const grid = new InkGrid(
+      { page: 1, scale: SCALE, width, height, gray: new Uint8Array(width * height).fill(255) },
+      H,
+    );
+    return planQuestion(layout, grid, { x0: 29, x1: 290, y0: 560, y1: 735 }, 'Otázka');
+  };
+  const texts = (p: ReturnType<typeof plan>) =>
+    p.stem.flatMap((u) => (u.kind === 'text' ? [u] : []));
+
+  it('řádek „Tvrzení (n)“ s odsazením se nikdy nevycentruje, ani když vychází doprostřed', () => {
+    // střed = (31 + 285) / 2 = 158; řádek od 42 do 274 má střed 158
+    const t = texts(plan({ x: 42, w: 232 }));
+    const tvrzeni = t.filter((u) => /^Tvrzení/.test(u.paragraph.map((i) => i.text).join('')));
+    expect(tvrzeni).toHaveLength(2);
+    for (const u of tvrzeni) {
+      expect(u.align).toBe('left');
+      expect(u.indent).toBeCloseTo(11, 0);
+    }
   });
 });

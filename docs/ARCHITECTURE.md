@@ -36,7 +36,7 @@ tools/
   importer/                     # lokální importní nástroj (není součástí aplikace)
     scio/                       # layout, structure, crops (výřezy), redraw (přeslikování výrazů při tučné možnosti),
                                 #   instructionText (instrukce oddílu bez nadpisu), bridge, verify/ (jen Poppler;
-                                #   checky vč. section-instruction a redraw-*)
+                                #   checky vč. section-instruction, redraw-*, figure-line, paragraph-start a space-split)
   work/                         # pracovní data (PDF, drafty, sestavy); v .gitignore
 dev-fixtures/                   # syntetická vývojová data; nikdy v produkčním buildu
 docs/examples/                  # ukázkové strukturální JSON bez skutečného obsahu

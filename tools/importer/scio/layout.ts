@@ -45,11 +45,32 @@ export interface StrokedSegment {
   dashed: boolean;
 }
 
+/**
+ * Místo, kde pdf.js vložilo mezeru, ačkoli v obsahu PDF žádný znak mezery není (jen odstup mezi
+ * dvěma úseky textu). Takové místo nese pouze odstup; mezeru tvoří až `needsSpace`, když je odstup
+ * zřetelně větší než sazební vyrovnání.
+ */
+export interface SpaceBreak {
+  /** Konec předchozího úseku textu (poslední znaky). */
+  before: string;
+  /** Začátek následujícího úseku textu (první znaky). */
+  after: string;
+  /** Odstup mezi úseky v násobcích velikosti písma. */
+  gapEm: number;
+  x: number;
+  y: number;
+  size: number;
+}
+
 export interface LayoutPage {
   page: number;
   width: number;
   height: number;
   runs: TextRun[];
+  /** Mezery vložené pdf.js bez znaku mezery v PDF (vynechané z `runs`); jen pro kontrolu. */
+  spaceBreaks?: SpaceBreak[];
+  /** `failed`: znaky textu na stránce nešlo přiřadit k obsahu PDF, mezery pdf.js se ponechaly. */
+  spaceAlignment?: 'ok' | 'failed';
   fills: FilledShape[];
   strokes: StrokedSegment[];
   images: Box[];
@@ -273,6 +294,48 @@ function extractGraphics(ops: {
   return { fills, strokes, images };
 }
 
+/** Znaky z operátorů vykreslení textu v pořadí obsahu: mezera = `' '`, neznámý znak = `'\0'`. */
+function glyphStream(ops: { fnArray: number[]; argsArray: unknown[] }): string[] {
+  const stream: string[] = [];
+  ops.fnArray.forEach((fn, i) => {
+    if (fn !== OPS.showText) return;
+    for (const g of (ops.argsArray[i] as [unknown[]])[0]) {
+      if (typeof g === 'number' || !g) continue; // posun mezi znaky
+      const unicode = (g as { unicode?: string }).unicode ?? '';
+      if (unicode === '') stream.push('\0');
+      for (const ch of unicode.normalize('NFKC')) stream.push(/\s/.test(ch) ? ' ' : ch);
+    }
+  });
+  return stream;
+}
+
+/**
+ * Určí položky textu, které jsou jen mezerou vloženou pdf.js (v obsahu PDF žádný znak mezery
+ * není, pdf.js ji doplnil podle odstupu). Položky textu se přiřadí znak po znaku k znakům
+ * v operátorech vykreslení. Při nesouladu vrací `null` (nic se neodebírá).
+ */
+export function fakeSpaceItems(texts: string[], ops: { fnArray: number[]; argsArray: unknown[] }) {
+  const stream = glyphStream(ops);
+  let at = 0;
+  const fake = new Set<number>();
+  for (let index = 0; index < texts.length; index++) {
+    const chars = [...texts[index]!.normalize('NFKC')];
+    let fakeChars = 0;
+    for (const ch of chars) {
+      if (/\s/.test(ch)) {
+        if (stream[at] === ' ') at++;
+        else fakeChars++;
+      } else {
+        while (stream[at] === ' ') at++;
+        if (stream[at] !== ch && stream[at] !== '\0') return null;
+        at++;
+      }
+    }
+    if (chars.length > 0 && fakeChars === chars.length) fake.add(index);
+  }
+  return fake;
+}
+
 const stripSubset = (name: string) => name.replace(/^[A-Z]{6}\+/, '');
 
 /** Načte PDF do `LayoutDocument`. Je deterministické a nic nevynechává. */
@@ -293,8 +356,40 @@ export async function extractLayout(data: Uint8Array, fileName: string): Promise
     const content = await page.getTextContent();
     const ops = await page.getOperatorList();
     const runs: TextRun[] = [];
-    for (const raw of content.items) {
-      if (!('str' in raw) || raw.str === '') continue;
+    const spaceBreaks: SpaceBreak[] = [];
+    const rawItems = content.items.filter((item) => 'str' in item && item.str !== '') as Array<
+      Extract<(typeof content.items)[number], { str: string }>
+    >;
+    const fake = fakeSpaceItems(
+      rawItems.map((item) => item.str),
+      ops as unknown as { fnArray: number[]; argsArray: unknown[] },
+    );
+    for (const [index, raw] of rawItems.entries()) {
+      if (fake?.has(index)) {
+        const near = (k: number) => {
+          const other = rawItems[k];
+          return other && !fake.has(k) && Math.abs(other.transform[5] - raw.transform[5]) <= 1
+            ? other
+            : undefined;
+        };
+        const before = near(index - 1);
+        const after = near(index + 1);
+        if (before && after) {
+          const size = Math.max(
+            Math.hypot(before.transform[0], before.transform[1]),
+            Math.hypot(after.transform[0], after.transform[1]),
+          );
+          spaceBreaks.push({
+            before: before.str.slice(-12),
+            after: after.str.slice(0, 12),
+            gapEm: round((after.transform[4] - (before.transform[4] + before.width)) / size),
+            x: round(raw.transform[4]),
+            y: round(raw.transform[5]),
+            size: round(size),
+          });
+        }
+        continue;
+      }
       const font = page.commonObjs.has(raw.fontName)
         ? (page.commonObjs.get(raw.fontName) as { name?: string; bold?: boolean; italic?: boolean })
         : null;
@@ -316,6 +411,8 @@ export async function extractLayout(data: Uint8Array, fileName: string): Promise
       width: round(view.width),
       height: round(view.height),
       runs,
+      spaceBreaks,
+      spaceAlignment: fake ? 'ok' : 'failed',
       ...extractGraphics(ops as unknown as { fnArray: number[]; argsArray: unknown[] }),
     });
   }

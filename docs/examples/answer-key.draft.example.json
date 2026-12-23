@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "generatedAt": "<ISO-8601 čas>",
+  "candidates": [
+    {
+      "questionId": "<question-id>",
+      "state": "candidate",
+      "candidate": "<A | B | C | D | E>",
+      "boldOptions": ["<totéž písmeno>"],
+      "signals": ["font-name"],
+      "note": null
+    },
+    {
+      "questionId": "<jina-question-id>",
+      "state": "uncertain",
+      "candidate": null,
+      "boldOptions": [],
+      "signals": [],
+      "note": "<proč je to nejisté>"
+    }
+  ]
+}

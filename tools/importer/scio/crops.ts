@@ -7,6 +7,9 @@ import {
   findFrames,
   framedAreaRules,
   hasVaryingIndent,
+  PARAGRAPH_MARKER,
+  isParagraphGap,
+  splitParagraphs,
   inlinesFor,
   rulesOf,
   runsIn,
@@ -280,12 +283,14 @@ const touchesGraphic = (elements: Rect[], ru: Rule): boolean =>
  * Znak „|“ v textu nic neomlouvá: je to text, ne čára, a nakreslená čára vedle něj je pořád nakreslená.
  * Tabulka a graf: čára se dotýká vodorovné čáry, nebo sousedí s obrázkem, křivkou či šikmou čárou.
  * Svislá dělicí čára sloupců přesahuje oblast na obou koncích a k obsahu nepatří.
+ * Je-li `allowPairs` (zadání a kontext, ne možnosti), projde dvojice čar absolutní hodnoty.
  */
 function hasDrawnVerticalBar(
   page: LayoutPage,
   rules: Rule[],
   roi: Rect,
   ignored: Set<Rule>,
+  allowPairs = false,
 ): boolean {
   const graphics = graphicElements(page);
   const horizontals = rules.filter((r) => r.orientation === 'h');
@@ -301,7 +306,7 @@ function hasDrawnVerticalBar(
         b.box.y0 - 1.5 <= ru.from &&
         b.box.y1 + 1.5 >= ru.to,
     );
-  return rules.some(
+  const flagged = rules.filter(
     (ru) =>
       ru.orientation === 'v' &&
       !ignored.has(ru) &&
@@ -317,6 +322,52 @@ function hasDrawnVerticalBar(
           ru.to + 1.5 >= h.at,
       ),
   );
+  if (flagged.length === 0) return false;
+  if (!allowPairs) return true;
+  // Absolutní hodnota nakreslená dvojicí čar: stejná výška, poloha i tloušťka, uzavírají výraz
+  // (mezi nimi je text) a nespojuje je vodorovná čára. Čára bez takového protějšku zůstává REVIEW.
+  const paired = new Set<Rule>();
+  const sorted = [...flagged].sort((a, b) => a.at - b.at);
+  for (const a of sorted) {
+    if (paired.has(a)) continue;
+    const b = sorted.find(
+      (c) =>
+        c !== a &&
+        !paired.has(c) &&
+        c.at > a.at + 3 &&
+        c.at - a.at <= 150 &&
+        Math.abs(c.from - a.from) <= 0.4 &&
+        Math.abs(c.to - a.to) <= 0.4 &&
+        Math.abs((c.t ?? 0) - (a.t ?? 0)) <= 0.15 &&
+        // mezi dvojicí nesmí být další nakreslená čára
+        !flagged.some((o) => o !== a && o !== c && o.at > a.at && o.at < c.at) &&
+        // uzavírá výraz: mezi čarami je text
+        page.runs.some((r) => {
+          const g = glyphRect(r);
+          return (
+            r.str.trim() !== '' &&
+            g.x0 >= a.at - 0.5 &&
+            g.x1 <= c.at + 0.5 &&
+            g.y0 < a.to &&
+            g.y1 > a.from
+          );
+        }) &&
+        // nespojuje je vodorovná čára (tabulka, rámeček)
+        !rules.some(
+          (h) =>
+            h.orientation === 'h' &&
+            h.from <= a.at + 1.5 &&
+            h.to >= c.at - 1.5 &&
+            h.at >= a.from - 1.5 &&
+            h.at <= a.to + 1.5,
+        ),
+    );
+    if (b) {
+      paired.add(a);
+      paired.add(b);
+    }
+  }
+  return flagged.some((ru) => !paired.has(ru));
 }
 
 function setup(page: LayoutPage, ink: InkGrid, area: Box): Ctx {
@@ -624,8 +675,10 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
     const last = blocks[blocks.length - 1];
     const lastLine = last?.lines[last.lines.length - 1];
     const sameKind = last && last.special === special[i];
-    const bigGap = lastLine ? lastLine.y - l.y > pitch * 1.3 : false;
-    if (last && sameKind && !(bigGap && !special[i])) last.lines.push(l);
+    const bigGap = lastLine ? isParagraphGap(lastLine.y - l.y, pitch) : false;
+    // Odrážka a „Tvrzení (n)“ začínají odstavec i bez větší mezery.
+    const marker = !special[i] && PARAGRAPH_MARKER.test(l.text);
+    if (last && sameKind && !(bigGap && !special[i]) && !marker) last.lines.push(l);
     else blocks.push({ lines: [l], special: special[i]! });
   });
   // Vzorec uvnitř odstavce (bez bílé mezery nad a pod) = nelze spolehlivě oddělit: celý odstavec do výřezu.
@@ -656,7 +709,10 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
   const centerX = (baseX + rightMax) / 2;
   const alignOf = (ls: Line[]): { align: 'left' | 'center'; indent: number } | null => {
     if (ls.some((l, i) => i < ls.length - 1 && /\w-$/.test(l.text))) return null;
-    const centered = ls.every((l) => Math.abs((l.x0 + l.x1) / 2 - centerX) <= 3);
+    // Řádek se značkou odstavce (odrážka, „Tvrzení (n)“, „n)“) je odsazená položka, nikdy ne vycentrovaný text.
+    const centered =
+      !PARAGRAPH_MARKER.test(ls[0]!.text) &&
+      ls.every((l) => Math.abs((l.x0 + l.x1) / 2 - centerX) <= 3);
     if (centered && (ls.length > 1 || ls[0]!.x0 > baseX + 6)) return { align: 'center', indent: 0 };
     if (hasVaryingIndent(ls)) return null;
     const indent = ls[0]!.x0 - baseX;
@@ -669,9 +725,17 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
   // který nedosahuje k pravému okraji, je poslední. Vycentrované bloky se nedělí.
   const expanded: typeof blocks = [];
   for (const b of blocks) {
-    const centered = !b.special && b.lines.every((l) => Math.abs((l.x0 + l.x1) / 2 - centerX) <= 3);
-    if (b.special || centered || b.lines.length < 2) {
+    const centered =
+      !b.special &&
+      !PARAGRAPH_MARKER.test(b.lines[0]!.text) &&
+      b.lines.every((l) => Math.abs((l.x0 + l.x1) / 2 - centerX) <= 3);
+    if (b.special || b.lines.length < 2) {
       expanded.push(b);
+      continue;
+    }
+    // Vycentrované řádky: krátký řádek, za který by se další slovo ještě vešlo, ukončuje odstavec.
+    if (centered) {
+      for (const part of splitParagraphs(b.lines)) expanded.push({ lines: part, special: false });
       continue;
     }
     let cur: Line[] = [];
@@ -779,7 +843,7 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
         masks: masks.filter((m) => overlaps(m, roi)),
         alt: `${alt}: zadání`,
         table: u.table,
-        drawnBar: hasDrawnVerticalBar(page, c.rules, roi, frameRuleSet),
+        drawnBar: hasDrawnVerticalBar(page, c.rules, roi, frameRuleSet, true),
       },
     });
   });
@@ -806,7 +870,7 @@ export function planContext(
     roi,
     masks: [],
     alt,
-    drawnBar: hasDrawnVerticalBar(page, c.rules, roi, new Set()),
+    drawnBar: hasDrawnVerticalBar(page, c.rules, roi, new Set(), true),
   };
 }
 

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import {
   buildClean,
@@ -13,6 +14,7 @@ import {
 import { charSpans } from './charSpans';
 import {
   extractLayout,
+  fakeSpaceItems,
   fromSymbolPrivateUse,
   type FilledShape,
   type LayoutDocument,
@@ -21,7 +23,7 @@ import {
 } from './layout';
 import { ANALYTIC_INSTRUCTION_BODY, isAnalyticInstructionText } from './instructionText';
 import { checkCover, contentReviewHtml, keyReviewHtml, testIdFromFileName } from './run';
-import { analyzeStructure, findFrames } from './structure';
+import { analyzeStructure, buildLines, findFrames, splitParagraphs, type Line } from './structure';
 
 /* ------------------------------------------------------------------ */
 /* Syntetické rozvržení (NE oficiální obsah): jen tvar stránky SCIO.    */
@@ -335,6 +337,43 @@ describe('pomocné funkce', () => {
 /* Skutečná PDF v docs/ (nejsou v repozitáři; bez nich se test přeskočí) */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Mezery, které pdf.js doplnilo bez znaku mezery v PDF                */
+/* ------------------------------------------------------------------ */
+
+/** Operátory vykreslení textu: jeden operátor = pole znaků (a posunů mezi nimi). */
+const showText = (...parts: Array<string | number>[]) => ({
+  fnArray: parts.map(() => OPS.showText),
+  argsArray: parts.map((glyphs) => [
+    glyphs.map((g) => (typeof g === 'number' ? g : { unicode: g })),
+  ]),
+});
+
+describe('mezery vložené pdf.js bez znaku mezery v PDF', () => {
+  it('mezera mezi dvěma operátory, která v obsahu PDF není, se pozná a odebere', () => {
+    // „Něk“ a „teré“ jsou dva operátory (odstup), pdf.js mezi ně vložilo položku s mezerou.
+    const ops = showText(['N', 'ě', 'k'], ['t', 'e', 'r', 'é']);
+    expect(fakeSpaceItems(['Něk', ' ', 'teré'], ops)).toEqual(new Set([1]));
+  });
+
+  it('znak mezery, který v obsahu PDF je, se ponechá', () => {
+    expect(
+      fakeSpaceItems(['Něk', ' ', 'teré'], showText(['N', 'ě', 'k'], [' '], ['t', 'e', 'r', 'é'])),
+    ).toEqual(new Set());
+    // Mezera uvnitř řetězce (běžná slova) i na jeho konci.
+    expect(
+      fakeSpaceItems(
+        ['to je ', 'věta'],
+        showText(['t', 'o', ' ', 'j', 'e', ' '], ['v', 'ě', 't', 'a']),
+      ),
+    ).toEqual(new Set());
+  });
+
+  it('text, který nejde přiřadit k obsahu PDF, nic neodebírá', () => {
+    expect(fakeSpaceItems(['Něk', ' ', 'teré'], showText(['N', 'ě', 'k'], ['x', 'y']))).toBeNull();
+  });
+});
+
 const docsDir = resolve('docs');
 const pdfs = existsSync(docsDir)
   ? readdirSync(docsDir)
@@ -381,6 +420,31 @@ describe.skipIf(pdfs.length === 0)('skutečná SCIO PDF v docs/', () => {
           expect(g.marks.length <= 1 || g.state === 'uncertain').toBe(true);
         }
       expect(JSON.stringify(draft)).not.toMatch(/"verified"/);
+    }, 60_000);
+  }
+
+  for (const file of pdfs) {
+    it(`${file}: slova rozdělená jen odstupem (bez znaku mezery v PDF) se nespojují mezerou`, async () => {
+      const layout = await extractLayout(
+        new Uint8Array(readFileSync(resolve(docsDir, file))),
+        file,
+      );
+      // Každé písmeno obsahu PDF se přiřadí k operátoru vykreslení; jinak by se nic neodebíralo.
+      expect(layout.pages.filter((p) => p.spaceAlignment !== 'ok').map((p) => p.page)).toEqual([]);
+      const wordish = (before: string, after: string) =>
+        /\p{L}$/u.test(before) && /^\p{L}/u.test(after) && (before.length > 1 || after.length > 1);
+      const tight = layout.pages.flatMap((p) =>
+        (p.spaceBreaks ?? [])
+          .filter((b) => b.gapEm < 0.18 && wordish(b.before, b.after))
+          .map((b) => `${b.before}|${b.after}`),
+      );
+      // Jediné takové místo v devíti PDF: „Něk“ + „teré“ (instrukce k č. 46–49, květen 2026 A).
+      expect(tight).toEqual(file === 'OSP_2026-05_kveten_A.pdf' ? ['formace. Něk|teré'] : []);
+      if (file === 'OSP_2026-05_kveten_A.pdf') {
+        const text = layout.pages.flatMap((p) => buildLines(p.runs).map((l) => l.text)).join('\n');
+        expect(text).toContain('Některé');
+        expect(text).not.toMatch(/Něk\s+teré/);
+      }
     }, 60_000);
   }
 
@@ -442,4 +506,120 @@ describe.skipIf(pdfs.length === 0)('skutečná SCIO PDF v docs/', () => {
       }
     }, 60_000);
   }
+});
+
+/* ------------------------------------------------------------------ */
+/* Začátky odstavců (syntetické řádky)                                  */
+/* ------------------------------------------------------------------ */
+
+describe('splitParagraphs: začátky odstavců z PDF', () => {
+  /** Řádek o šířce `w` b začínající na `x0` (5 b na znak). */
+  const line = (text: string, y: number, x0: number, w: number): Line => ({
+    y,
+    x0,
+    x1: x0 + w,
+    size: 10,
+    text,
+    runs: [run(text, x0, y, { size: 10, w })],
+  });
+  const texts = (ps: Line[][]) => ps.map((p) => p.map((l) => l.text).join(' '));
+
+  it('každá odrážka začíná nový odstavec, i když řádky na sobě těsně navazují', () => {
+    const ps = splitParagraphs([
+      line('Víme, že:', 700, 30, 250),
+      line('• Petra sedí v zadní řadě.', 688, 30, 250),
+      line('• Filip sedí přímo za Evou.', 676, 30, 250),
+      line('• Dan sedí v lavici s dívkou.', 664, 30, 250),
+    ]);
+    expect(texts(ps)).toEqual([
+      'Víme, že:',
+      '• Petra sedí v zadní řadě.',
+      '• Filip sedí přímo za Evou.',
+      '• Dan sedí v lavici s dívkou.',
+    ]);
+  });
+
+  it('„Tvrzení (1)“ a „Tvrzení (2)“ začínají nový odstavec', () => {
+    const ps = splitParagraphs([
+      line('Je číslo x prvočíslo?', 700, 30, 250),
+      line('Tvrzení (1) Číslo x není dělitelné dvěma.', 688, 38, 240),
+      line('Tvrzení (2) Číslo x není dělitelné třemi.', 676, 38, 230),
+    ]);
+    expect(ps).toHaveLength(3);
+  });
+
+  it('očíslované položky „1)“ a „2)“ začínají nový odstavec', () => {
+    const ps = splitParagraphs([
+      line('Které z tvrzení vyplývá z textu?', 700, 30, 250),
+      line('1) První položka seznamu je dlouhá.', 688, 30, 250),
+      line('2) Druhá položka seznamu je také dlouhá.', 676, 30, 250),
+    ]);
+    expect(ps).toHaveLength(3);
+  });
+
+  it('běžné zalomení řádku uvnitř odstavce nový odstavec netvoří', () => {
+    // lícované řádky sahají k pravému okraji; poslední je kratší, ale je poslední
+    const ps = splitParagraphs([
+      line('Toto je delší odstavec, který se zalomí na třech', 700, 30, 250),
+      line('řádcích, protože se slova nevejdou na jeden řádek a', 688, 30, 250),
+      line('pokračují dál.', 676, 30, 70),
+    ]);
+    expect(ps).toHaveLength(1);
+  });
+
+  it('zalomení, které je způsobeno tím, že se slovo nevešlo, nový odstavec netvoří (zarovnání vlevo)', () => {
+    // první řádek končí 12 b před nejdelším řádkem, další slovo má 70 b a nevejde se
+    const ps = splitParagraphs([
+      line('Zarovnáno vlevo, řádek končí dříve než druhý a', 700, 30, 238),
+      line('nevyhovující slovo se přenese na další řádek celé.', 688, 30, 250),
+    ]);
+    expect(ps).toHaveLength(1);
+  });
+
+  it('dva vycentrované řádky, z nichž první je krátký: druhý začíná nový odstavec', () => {
+    const ps = splitParagraphs([
+      line('Čísla x a y jsou kladná.', 700, 110, 120),
+      line('70 % z x má stejnou hodnotu jako 35 % z y', 688, 60, 220),
+    ]);
+    expect(ps).toHaveLength(2);
+  });
+
+  it('tři vycentrované řádky jednoho odstavce se nedělí', () => {
+    const ps = splitParagraphs([
+      line('Jako symetrické číslo označme každé číslo, které nekončí', 700, 30, 250),
+      line('nulou a čteno zprava doleva má stejnou hodnotu jako', 688, 40, 230),
+      line('při čtení zleva doprava.', 676, 90, 130),
+    ]);
+    expect(ps).toHaveLength(1);
+  });
+});
+
+describe('splitParagraphs: větší mezera mezi řádky (mezera za odstavcem)', () => {
+  const ln = (text: string, y: number): Line => ({
+    y,
+    x0: 30,
+    x1: 280,
+    size: 10,
+    text,
+    runs: [run(text, 30, y, { size: 10, w: 250 })],
+  });
+  it('mezera o ≈2,5 b větší než řádkování začíná nový odstavec i u plného řádku', () => {
+    const ps = splitParagraphs([
+      ln('První odstavec má plné řádky až k pravému okraji sloupce', 700),
+      ln('a pokračuje druhým plným řádkem až k pravému okraji.', 688.5),
+      ln('Druhý odstavec začíná po větší mezeře, ne po zkráceném řádku', 674),
+      ln('a také pokračuje plnými řádky až k pravému okraji sloupce.', 662.5),
+      ln('Třetí odstavec je oddělen stejně jako druhý od prvního.', 648),
+    ]);
+    expect(ps.map((p) => p.length)).toEqual([2, 2, 1]);
+  });
+  it('kolísání řádkování o necelý bod odstavec netvoří', () => {
+    const ps = splitParagraphs([
+      ln('Řádek jedna je plný a sahá až k pravému okraji sloupce', 700),
+      ln('řádek dva je plný a sahá až k pravému okraji sloupce a', 688.2),
+      ln('řádek tři je plný a sahá až k pravému okraji sloupce,', 676.1),
+      ln('řádek čtyři je plný a sahá až k pravému okraji sloupce.', 663.8),
+    ]);
+    expect(ps).toHaveLength(1);
+  });
 });

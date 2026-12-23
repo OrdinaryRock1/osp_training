@@ -22,6 +22,8 @@ import {
   type Finding,
 } from './checks';
 import { checkCrop, checkOptionSet, cropChars, toTop, type OptionImage } from './cropCheck';
+import { paragraphStartFindings } from './paragraphs';
+import { spaceSplitFindings } from './spaces';
 import { extractRendered, settle, snapshot, type RenderedQuestion, type RenderedText } from './dom';
 import { manifestSchema, type CropRef, type Manifest } from './manifest';
 import { decodePng } from './pixels';
@@ -218,6 +220,8 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
         });
       if (r.options.length === 0)
         add(q.number, { check: 'options', level: 'FAIL', message: 'Otázka nemá žádné možnosti.' });
+      for (const f of paragraphStartFindings(manifest, doc, q, r.paragraphs)) add(q.number, f);
+      for (const f of spaceSplitFindings(manifest, doc, q, r.spaced)) add(q.number, f);
     }
 
     // 2) Výřezy: soupis proti HTML, hash, měřítko, obsah proti stránce z Poppleru.

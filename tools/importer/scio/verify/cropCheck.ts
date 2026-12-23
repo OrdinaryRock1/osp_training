@@ -7,6 +7,7 @@ import {
   inkAtBorder,
   inkContinuesOutside,
   margins,
+  missingLines,
   strokeStats,
   type Img,
 } from './pixels';
@@ -203,6 +204,8 @@ export async function checkCrop(ctx: CropContext, crop: CropRef): Promise<Findin
     );
   if (diff.extra > 0)
     fail('crop-content', `obrázek obsahuje ${diff.extra} součástí navíc proti stránce PDF.`);
+  for (const line of missingLines(ours, theirs, diff.dx, diff.dy, gray.scale))
+    fail('figure-line', `v obrázku chybí nakreslená čára výrazu (${line}).`);
   const sides = inkAtBorder(ours);
   if (sides.length > 0)
     fail(

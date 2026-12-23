@@ -316,18 +316,77 @@ export function hasVaryingIndent(lines: Line[]): boolean {
   return Math.max(...xs) - Math.min(...xs) > 4;
 }
 
-/** Rozdělí řádky na odstavce podle neobvykle velké mezery. */
+/**
+ * Řádek, který začíná odrážkou („•“), „Tvrzení (1)“, „(1)“ nebo „1)“, je začátek odstavce: každá odrážka
+ * a každé tvrzení je v PDF na novém řádku.
+ */
+export const PARAGRAPH_MARKER = /^\s*(?:[•·▪■◦●○‣⁃]|Tvrzení\s*\(\d+\)|\(\d{1,2}\)|\d{1,2}\)\s)/u;
+
+/** Zkrácený řádek: volné místo na konci je aspoň tolik násobků velikosti písma (nezlomitelné dvojice slov ho nevyplní). */
+export const SHORT_LINE_FACTOR = 4.5;
+
+/** Šířka prvního slova řádku (do první mezery; nezlomitelná mezera slovo nekončí). */
+function firstTokenWidth(line: Line): number {
+  const first = line.runs[0];
+  if (!first) return 0;
+  let end = first.x;
+  let prev: TextRun | null = null;
+  let done = false;
+  for (const run of line.runs) {
+    if (done) break;
+    if (prev && run.x - (prev.x + prev.w) > 0.18 * Math.max(prev.size, run.size)) break;
+    const spans = charSpans(run.str, run.x, run.w, run.size);
+    for (const span of spans) {
+      if (/[ \t]/.test(span.ch)) {
+        done = true;
+        break;
+      }
+      end = span.x1;
+    }
+    prev = run;
+  }
+  return Math.max(0, end - first.x);
+}
+
+/**
+ * Rozdělí řádky na odstavce: neobvykle velká mezera mezi řádky, řádek začínající odrážkou nebo
+ * tvrzením, a řádek, který následuje po řádku zkrácenému tak, že by se první slovo dalšího řádku
+ * ještě vešlo (běžné zalomení uvnitř odstavce to není: slovo se nevešlo, a proto je na dalším řádku).
+ * Pravý okraj se bere jako nejdelší řádek bloku, takže se nikdy nerozdělí zalomení, které je
+ * způsobeno šířkou sloupce; nejistý případ zůstává nerozdělený.
+ */
+/**
+ * Mezera mezi řádky, která v PDF odděluje odstavce (mezera za odstavcem je o ≈2,5 b větší než
+ * řádkování). Poměr 1,17 a rozdíl ≥ 1,5 b brání tomu, aby kolísání řádkování (smíšená písma) tvořilo odstavce.
+ */
+export const PARAGRAPH_GAP_FACTOR = 1.17;
+export const PARAGRAPH_GAP_MIN_EXTRA = 1.5;
+export const isParagraphGap = (gap: number, typical: number): boolean =>
+  typical > 0 && gap > typical * PARAGRAPH_GAP_FACTOR && gap - typical >= PARAGRAPH_GAP_MIN_EXTRA;
+
 export function splitParagraphs(lines: Line[]): Line[][] {
   if (lines.length === 0) return [];
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i++) gaps.push(lines[i - 1]!.y - lines[i]!.y);
   const sortedGaps = [...gaps].sort((a, b) => a - b);
   const typical = sortedGaps[Math.floor((sortedGaps.length - 1) / 2)] ?? 0;
+  const right = Math.max(...lines.map((l) => l.x1));
+  // Vycentrované řádky: volné místo se měří šířkami řádků (ne pravým okrajem).
+  const centers = lines.map((l) => (l.x0 + l.x1) / 2);
+  const centered = lines.length > 1 && Math.max(...centers) - Math.min(...centers) <= 3;
+  const widest = Math.max(...lines.map((l) => l.x1 - l.x0));
   const result: Line[][] = [[lines[0]!]];
   for (let i = 1; i < lines.length; i++) {
-    const big = typical > 0 && gaps[i - 1]! > typical * 1.3;
-    if (big) result.push([lines[i]!]);
-    else result[result.length - 1]!.push(lines[i]!);
+    const prev = lines[i - 1]!;
+    const line = lines[i]!;
+    const big = isParagraphGap(gaps[i - 1]!, typical);
+    const marker = PARAGRAPH_MARKER.test(line.text);
+    const room = centered ? widest - (prev.x1 - prev.x0) : right - prev.x1;
+    const short =
+      room >= firstTokenWidth(line) + 0.25 * line.size + 1.5 &&
+      room >= SHORT_LINE_FACTOR * line.size;
+    if (big || marker || short) result.push([line]);
+    else result[result.length - 1]!.push(line);
   }
   return result;
 }

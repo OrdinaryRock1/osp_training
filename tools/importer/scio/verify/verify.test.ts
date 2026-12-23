@@ -22,10 +22,12 @@ import {
 import type { RenderedQuestion } from './dom';
 import { checkVerifyGate } from './gate';
 import { manifestSchema } from './manifest';
+import type { PLine } from './paragraphCheck';
 import { components, decodePng, encodePng, type Img } from './pixels';
 import { resolvePoppler } from './poppler';
 import { sha256, verifyTest, type VerifyReport } from './run';
 import { stripWs } from './source';
+import { checkSpaceSplits, tightBreaks } from './spaceCheck';
 
 /* ------------------------------------------------------------------ */
 /* Čisté kontroly: každá záměrná chyba musí být nalezena               */
@@ -146,6 +148,8 @@ describe('kontrola formátování a vzhledu', () => {
     contexts: [],
     stem: [],
     headings: [],
+    paragraphs: [],
+    spaced: [],
     crops: [],
     options: styles.map((style, i) => ({
       label: 'ABCD'[i]!,
@@ -1155,6 +1159,245 @@ describe.skipIf(!existsSync(resolve('docs', 'OSP_2026-04_duben_A.pdf')) || !hasT
     it('nálezy nepojmenují písmeno možnosti', () => {
       const q = mutated.questions.find((x) => x.id === qid)!;
       for (const f of q.findings) expect(f.message).not.toMatch(/možnost\p{L}* [A-H]\b/u);
+    });
+  },
+);
+
+/* ------------------------------------------------------------------ */
+/* Nakreslená čára výrazu (absolutní hodnota) musí být i v obrázku */
+/* ------------------------------------------------------------------ */
+
+/** Smaže z obrázku první svislou čáru delší než `minLen` px (včetně sousedního sloupce). */
+function eraseFirstTallBar(img: Img, minLen: number): Img | null {
+  const out = cloneImg(img);
+  for (let x = 0; x < img.width; x++) {
+    let run = 0;
+    let best = 0;
+    let end = 0;
+    for (let y = 0; y < img.height; y++) {
+      if (img.data[y * img.width + x]! < 140) {
+        run++;
+        if (run > best) {
+          best = run;
+          end = y;
+        }
+      } else run = 0;
+    }
+    if (best < minLen) continue;
+    for (const xx of [x - 1, x, x + 1])
+      if (xx >= 0 && xx < img.width)
+        for (let y = end - best; y <= end + 1 && y < img.height; y++)
+          out.data[y * img.width + xx] = 255;
+    return out;
+  }
+  return null;
+}
+
+describe.skipIf(!hasTool)('absolutní hodnota v zadání: chybějící čára v obrázku je FAIL', () => {
+  for (const file of ['OSP_2025-05_kveten_A.pdf', 'OSP_2025-05_kveten_B.pdf']) {
+    describe.skipIf(!existsSync(resolve('docs', file)))(file, () => {
+      let sc: Scenario;
+      let qid = '';
+      let cropId = '';
+      let mutated: VerifyReport;
+      beforeAll(async () => {
+        sc = await prepare(file, idOf(file));
+        const q = sc.manifest.questions.find((x) => x.number === 44)!;
+        qid = q.id;
+        // zadání s výrazem „x + |y| = 10“: výřez s dvojicí nakreslených svislých čar
+        const c = q.crops.find(
+          (x) => x.role === 'stem' && eraseFirstTallBar(embeddedPng(sc, q.id, x.id)!, 24) !== null,
+        )!;
+        cropId = c.id;
+        mutated = await verifyTest({
+          pdfPath: sc.pdf,
+          testId: sc.testId,
+          workRoot: sc.root,
+          mutateHtml: (id, h) =>
+            id === qid ? mapCrop(h, cropId, (img) => ({ img: eraseFirstTallBar(img, 24)! })) : h,
+        });
+      }, 900_000);
+      afterAll(async () => {
+        if (sc) await rm(sc.root, { recursive: true, force: true });
+      });
+
+      it('č. 44 se převede a základní kontrola je PASS', () => {
+        const q = sc.baseline.questions.find((x) => x.id === qid)!;
+        expect(q.status, JSON.stringify(q.findings)).toBe('PASS');
+      });
+
+      it('zadání obsahuje dvě nakreslené svislé čáry', () => {
+        const img = embeddedPng(sc, qid, cropId)!;
+        const once = eraseFirstTallBar(img, 24)!;
+        expect(eraseFirstTallBar(once, 24), 'po smazání jedné čáry má zůstat ještě jedna').not.toBe(
+          null,
+        );
+      });
+
+      it('bez jedné čáry absolutní hodnoty je FAIL s nálezem o chybějící čáře', () => {
+        const q = mutated.questions.find((x) => x.id === qid)!;
+        const seen = JSON.stringify(q.findings.map((f) => f.check));
+        expect(q.status, seen).toBe('FAIL');
+        expect(
+          q.findings.some((f) => f.check === 'figure-line'),
+          seen,
+        ).toBe(true);
+      });
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Začátky odstavců: odrážky, „Tvrzení (n)“ a zkrácené řádky slité do jednoho odstavce */
+/* ------------------------------------------------------------------ */
+
+describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstavce v obrázku', () => {
+  const CASES: Array<[string, number[]]> = [
+    ['OSP_2025-01_leden.pdf', [49, 60, 66]],
+    ['OSP_2026-03_brezen_B.pdf', [21]],
+    ['OSP_2026-04_duben_A.pdf', [42, 48]],
+    ['OSP_2026-05_kveten_A.pdf', [30, 49]],
+    ['OSP_2025-04_duben_A.pdf', [30]],
+  ];
+  for (const [file, victims] of CASES) {
+    describe.skipIf(!existsSync(resolve('docs', file)))(file, () => {
+      let sc: Scenario;
+      let mutated: VerifyReport;
+      beforeAll(async () => {
+        sc = await prepare(file, idOf(file), false);
+        const ids = new Set(
+          sc.manifest.questions.filter((q) => victims.includes(q.number)).map((q) => q.id),
+        );
+        mutated = await verifyTest({
+          pdfPath: sc.pdf,
+          testId: sc.testId,
+          workRoot: sc.root,
+          // všechny odstavce otázky se slijí do jednoho
+          mutateHtml: (id, h) =>
+            ids.has(id)
+              ? h.replace(/<\/p>(?:<\/div>)?\s*(?:<div class="stem-part">)?<p[^>]*>/g, ' ')
+              : h,
+        });
+      }, 900_000);
+      afterAll(async () => {
+        if (sc) await rm(sc.root, { recursive: true, force: true });
+      });
+
+      it('slité odstavce jsou FAIL s nálezem „paragraph-start“', () => {
+        for (const n of victims) {
+          const q = mutated.questions.find((x) => x.number === n)!;
+          const seen = JSON.stringify(q.findings.map((f) => f.check));
+          expect(q.status, `otázka ${n} ${seen}`).toBe('FAIL');
+          expect(
+            q.findings.some((f) => f.check === 'paragraph-start'),
+            `otázka ${n} ${seen}`,
+          ).toBe(true);
+        }
+      });
+
+      it('ostatní otázky testu nemají nález o slitých odstavcích', () => {
+        for (const q of mutated.questions)
+          if (!victims.includes(q.number))
+            expect(
+              q.findings.filter((f) => f.check === 'paragraph-start'),
+              `otázka ${q.number}`,
+            ).toEqual([]);
+      });
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Slovo rozdělené jen odstupem (bez znaku mezery) nesmí mít v obrázku mezeru */
+/* ------------------------------------------------------------------ */
+
+describe('kontrola mezery uvnitř slova (čisté)', () => {
+  const word = (text: string, x0: number, x1: number) => ({ text, x0, x1, y0: 100, y1: 111.5 });
+  const lineOf = (...words: ReturnType<typeof word>[]): PLine => ({
+    x0: words[0]!.x0,
+    x1: words[words.length - 1]!.x1,
+    y0: 100,
+    y1: 111.5,
+    base: 111.5,
+    text: words.map((w) => w.text).join(' '),
+    words,
+  });
+  // Velikost písma 10 b (výška slova 11,5 b): odstup 1,4 b je 0,14, běžná mezera 2,5 b je 0,25.
+  const tight = lineOf(word('Něk', 100, 120), word('teré', 121.4, 140), word('úlohy', 142.5, 165));
+
+  it('dvojice slov s odstupem menším než mezera se najde, běžná mezera ne', () => {
+    const found = tightBreaks([tight]);
+    expect(found.map((b) => `${b.before}|${b.after}`)).toEqual(['Něk|teré']);
+    expect(found[0]!.gapEm).toBeCloseTo(0.14, 2);
+  });
+
+  it('mezera v obrázku mezi takovými slovy je FAIL „space-split“', () => {
+    const f = checkSpaceSplits(
+      tightBreaks([tight]),
+      ['Každá úloha. Něk teré úlohy také.'],
+      'Kontext',
+    );
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ check: 'space-split', level: 'FAIL' });
+  });
+
+  it('slovo bez mezery v obrázku je v pořádku', () => {
+    expect(
+      checkSpaceSplits(tightBreaks([tight]), ['Každá úloha. Některé úlohy také.'], 'Kontext'),
+    ).toEqual([]);
+  });
+
+  it('jednotlivá písmena (proměnné ve vzorci) a velký odstup se nehlásí', () => {
+    const formula = lineOf(word('x', 100, 106), word('y', 107, 113), word('Slovo', 120, 150));
+    expect(tightBreaks([formula])).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasTool || !existsSync(resolve('docs', 'OSP_2026-05_kveten_A.pdf')))(
+  'mezera uvnitř slova v obrázku (květen 2026 A, „Některé“)',
+  () => {
+    let sc: Scenario;
+    let mutated: VerifyReport;
+    const hit = new Set<number>();
+    beforeAll(async () => {
+      sc = await prepare('OSP_2026-05_kveten_A.pdf', 'osp-2026-05-kveten-a', false);
+      const numberOf = new Map(sc.manifest.questions.map((q) => [q.id, q.number]));
+      mutated = await verifyTest({
+        pdfPath: sc.pdf,
+        testId: sc.testId,
+        workRoot: sc.root,
+        // do slova se vrátí mezera, která v PDF není
+        mutateHtml: (id, h) => {
+          if (!h.includes('Některé')) return h;
+          hit.add(numberOf.get(id)!);
+          return h.replaceAll('Některé', 'Něk teré');
+        },
+      });
+    }, 900_000);
+    afterAll(async () => {
+      if (sc) await rm(sc.root, { recursive: true, force: true });
+    });
+
+    it('otázky s instrukcí „Některé“ jsou po vložení mezery FAIL s nálezem „space-split“', () => {
+      expect([...hit].sort((a, b) => a - b)).toEqual([46, 47, 48, 49]);
+      for (const n of hit) {
+        const q = mutated.questions.find((x) => x.number === n)!;
+        const seen = JSON.stringify(q.findings.map((f) => f.check));
+        expect(q.status, `otázka ${n} ${seen}`).toBe('FAIL');
+        expect(
+          q.findings.some((f) => f.check === 'space-split'),
+          `otázka ${n} ${seen}`,
+        ).toBe(true);
+      }
+    });
+
+    it('ostatní otázky nemají nález o mezeře uvnitř slova', () => {
+      for (const q of mutated.questions)
+        if (!hit.has(q.number))
+          expect(
+            q.findings.filter((f) => f.check === 'space-split'),
+            `otázka ${q.number}`,
+          ).toEqual([]);
     });
   },
 );
