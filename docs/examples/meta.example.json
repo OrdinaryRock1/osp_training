@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "title": "<ověřený název>",
+  "source": "<identifikace zdroje>",
+  "verified": false,
+  "date": "<volitelné: YYYY-MM>",
+  "dateLabel": "<volitelné>",
+  "variant": "<volitelné>",
+  "timeLimits": { "<section-id>": "<ověřený limit v sekundách; oddíl vynechte, pokud limit není doložen>" }
+}

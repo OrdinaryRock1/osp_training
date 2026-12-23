@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+*.local
+.vite
+
+# Lokální importní nástroj (Fáze 2): zdrojová PDF, draft klíče a kontrolní sestavy
+# nesmí být nikdy servírovány aplikací.
+tools/work/
+*.pdf
+*.draft.json

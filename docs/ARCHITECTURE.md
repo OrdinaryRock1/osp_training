@@ -1,0 +1,337 @@
+# Architektura aplikace
+
+## 1. Architektonický přehled
+
+Aplikace je klientská SPA postavená na Reactu, TypeScriptu a Vite. Veškerý obsah testů je součástí statických souborů aplikace. Uživatelský stav se ukládá do IndexedDB v prohlížeči.
+
+```text
+src/
+  app/                 # bootstrap, router, globální providery
+  components/          # sdílené UI komponenty
+  features/
+    dashboard/         # přehled a souhrnné statistiky
+    catalog/           # katalog a detail testu
+    exam/              # testovací engine, navigace, časovač
+    review/            # vyhodnocení a rozbor
+    practice/          # procvičovací režimy a výběr otázek
+    statistics/        # grafy a agregace historie
+    settings/          # nastavení, import/export, vymazání dat
+  domain/              # doménové typy a čistá pravidla
+  data/
+    catalog/           # načtení a validace statických JSON definic
+    repositories/      # rozhraní a implementace IndexedDB
+  hooks/               # znovupoužitelné React hooks
+  lib/                 # pomocné funkce bez doménové logiky
+  styles/              # globální styly a design tokeny
+public/
+  tests/
+    catalog.json
+    <test-id>/
+      test.json                 # veřejná metadata a čisté otázky
+      questions/
+        <question-id>.webp      # bez zvýraznění správných odpovědí
+      answer-key.json           # oddělený klíč; nikdy se nevkládá do otázkových obrázků
+      explanations.json         # volitelná vysvětlení, pokud jsou ve zdroji
+tools/
+  importer/                     # lokální importní nástroj (není součástí aplikace)
+    scio/                       # layout, structure, crops (výřezy), redraw (přeslikování výrazů při tučné možnosti),
+                                #   instructionText (instrukce oddílu bez nadpisu), bridge, verify/ (jen Poppler;
+                                #   checky vč. section-instruction a redraw-*)
+  work/                         # pracovní data (PDF, drafty, sestavy); v .gitignore
+dev-fixtures/                   # syntetická vývojová data; nikdy v produkčním buildu
+docs/examples/                  # ukázkové strukturální JSON bez skutečného obsahu
+```
+
+Strukturu lze při implementaci mírně upravit, ale doménová logika, UI a persistenční vrstva musí zůstat oddělené.
+
+## 2. Vrstvy a odpovědnosti
+
+### UI vrstva
+
+React stránky a komponenty zobrazují data a předávají uživatelské akce do aplikačních služeb/hooks. Komponenty nesmí samy počítat bodování, měnit IndexedDB ani odvozovat správné odpovědi.
+
+### Aplikační vrstva
+
+Koordinuje případy použití:
+- načtení katalogu a detailu testu;
+- vytvoření pokusu pro celý test, oddíl nebo procvičování;
+- uložení odpovědi a označení otázky;
+- obnovení rozpracovaného pokusu;
+- ruční/automatické odevzdání;
+- vyhodnocení při splnění podmínek;
+- načtení historie a agregaci statistik;
+- export a import zálohy.
+
+### Doménová vrstva
+
+Čisté TypeScript funkce bez závislosti na Reactu nebo IndexedDB:
+- validace definice testu;
+- sestavení seznamu otázek pro režim;
+- výpočet zbývajícího času;
+- pravidla přechodu pokusu mezi stavy;
+- vyhodnocení odpovědí podle ověřeného klíče a pravidel bodování;
+- výpočet agregovaných statistik.
+
+Doménové funkce musí být deterministické a jednotkově testovatelné.
+
+### Datová vrstva
+
+- Statické JSON definice a obrázky jsou pouze pro čtení.
+- IndexedDB obsahuje uživatelská data: pokusy, odpovědi, nastavení a metadata záloh/verzí.
+- UI přistupuje k IndexedDB výhradně přes repository rozhraní.
+- Import/export používá stejná doménová schémata a validátory jako běžné ukládání.
+
+## 3. Načítání katalogu a testů
+
+Katalog musí být rozšiřitelný bez zásahu do logiky. Kontrakt:
+
+- `public/tests/catalog.json` obsahuje seznam definic testů. Produkční katalog může mít prázdný seznam; aplikace pak zobrazí prázdný stav.
+- Veškerý obsah se načítá za běhu přes `fetch` relativně k `BASE_URL`; nic z `public/` se nikdy neimportuje do bundlu.
+- **Kořen obsahu (content root)** je nadřazený adresář adresáře s `catalog.json`. V produkci je to kořen aplikace. Cesta `definition` v katalogu se resolvuje vůči kořeni obsahu, nikoli vůči `catalog.json`, a musí mít tvar `./tests/<id>/test.json`, kde `<id>` je `id` záznamu.
+- Obrázky a ostatní soubory testu se resolvují vůči URL jeho `test.json` a musí zůstat uvnitř adresáře testu. Cesta se kontroluje dvakrát: textově (bez `..`, absolutních cest, schémat, zpětných lomítek a procent) a po resolvování přes `new URL()` (výsledek musí začínat URL adresáře testu).
+- Definice se načítají izolovaně (`Promise.allSettled`). Chybná definice (nedostupný soubor, neplatný JSON, neznámá verze schématu, nesoulad `id`, porušení schématu) nesmí shodit katalog; test je označen jako nedostupný a zobrazí se diagnostika.
+- Katalog a detail testu **nikdy nenačítají** `answer-key.json` ani `explanations.json`. Stav klíče se zobrazuje podle záznamu `answerKey` v `test.json`.
+- Existence obrázků se kontroluje při validaci obsahu (`npm run validate:content`) a v detailu testu na vyžádání, nikoli při každém načtení katalogu.
+- Odvozený stav testu: `ready` (validní a obsahuje alespoň jednu otázku), `upcoming` (validní, ale bez otázek; není spustitelný) a `invalid`.
+
+Příklad katalogu:
+
+```json
+{
+  "schemaVersion": 1,
+  "tests": [
+    {
+      "id": "<unikatni-test-id>",
+      "definition": "./tests/<unikatni-test-id>/test.json"
+    }
+  ]
+}
+```
+
+Jde o strukturální příklad, nikoli o skutečný test nebo oficiální metadata. Další příklady jsou v `docs/examples/`.
+
+## 4. Datový kontrakt definice testu
+
+Všechna schémata jsou ve vrstvě `src/domain` (Zod) a používají je aplikace, validátor obsahu i importní nástroj. Jsou **přísná**: neznámé klíče se odmítají (takže se do `test.json` nemůže dostat např. pole se správnou odpovědí) a neznámá `schemaVersion` se nikdy nezpracuje tiše.
+
+### `test.json`
+
+Definice testu obsahuje:
+- `schemaVersion` a stabilní `id`;
+- `contentVersion`: hash obsahu testu (16 hex znaků). Počítá ho jedna sdílená funkce `computeContentVersion` (`tools/content/contentVersion.ts`) z kanonického popisu oddílů a otázek (id, `order`, obrázek, možnosti; řazeno podle `order`, nezávisle na pořadí klíčů v JSON) a z bajtů obrázků. **Nezahrnuje** název, metadata, časové limity, témata, `answerKey` ani `explanations`, takže jejich pozdější doplnění nebo ověření neznehodnotí ověřený klíč. Publikace verzi zapisuje a `validate:content` ji **vynucuje**: ručně upravený `test.json` (přeházené otázky, jiné možnosti, jiný obrázek) s původní verzí je chyba, takže nemůže zdědit platný klíč. Klíč se k verzi váže polem `testContentVersion`;
+- `title` a `metadata`: `source` (identifikace zdroje), `verified` (boolean) a volitelné `date` (ISO `YYYY-MM` nebo `YYYY-MM-DD`, jen pro řazení), `dateLabel` a `variant`. Datum, označení a varianta jsou volitelné; chybějící hodnoty se zobrazují jako „Neuvedeno“, nikdy se nedomýšlejí;
+- pole `sections` v pořadí; oddíl má stabilní `id`, `title`, `order`, `timeLimitSeconds` a `questions`. **`timeLimitSeconds: null` znamená „limit není ověřen“**, nikoli „bez limitu“ ani 0. Režim bez limitu je uživatelská volba procvičování;
+- otázka má stabilní `id`, `order`, `image` (cesta `questions/<soubor>.png|webp` uvnitř adresáře testu), `options` (neprázdný seznam unikátních označení možností; dnes `A`–`E`, počet možností je parametr testu, ne konstanta aplikace) a `topicId` (`null`, pokud není ověřen);
+- volitelné `answerKey`: `{ "file": "answer-key.json", "status": "unverified" | "verified" }`; pokud klíč neexistuje, pole se vynechá nebo je `null`;
+- volitelné `explanations`: `{ "file": "explanations.json" }`;
+- `scoring`: zatím pouze `null`/vynecháno. Schéma bodování se přidá ve Fázi 4 spolu s doloženými pravidly; do té doby je jakákoli jiná hodnota chyba validace.
+
+Kontrolovaná omezení: `id` ve tvaru malých ASCII písmen, číslic a pomlček; unikátní `id` a `order` oddílů; unikátní `id` otázek v celém testu; kladná celá čísla pro `order` a `timeLimitSeconds`.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "<test-id>",
+  "contentVersion": "<hash-nebo-verze-obsahu>",
+  "title": "<ověřený název>",
+  "metadata": {
+    "source": "<identifikace zdroje>",
+    "verified": false
+  },
+  "sections": [
+    {
+      "id": "<section-id>",
+      "title": "<název oddílu>",
+      "order": 1,
+      "timeLimitSeconds": null,
+      "questions": [
+        {
+          "id": "<question-id>",
+          "order": 1,
+          "image": "questions/<question-id>.webp",
+          "options": ["A", "B", "C", "D", "E"],
+          "topicId": null
+        }
+      ]
+    }
+  ],
+  "answerKey": { "file": "answer-key.json", "status": "unverified" }
+}
+```
+
+Hodnoty v ostrých závorkách jsou zástupné; příklad není skutečný test.
+
+### `answer-key.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "testContentVersion": "<contentVersion testu, vůči kterému byl klíč ověřen>",
+  "keyVersion": "<verze klíče>",
+  "status": "unverified",
+  "verifiedAt": null,
+  "answers": { "<question-id>": "A" }
+}
+```
+
+- `status` je `unverified` nebo `verified`. `verified` vyžaduje `verifiedAt` (ISO čas); `unverified` ho mít nesmí.
+- Klíč se nikdy nevkládá do `test.json` ani do obrázků.
+- **Pravidlo použitelnosti klíče pro vyhodnocení** (`checkAnswerKey`): klíč je použitelný, pouze když (1) `test.json` i klíč mají stav `verified`, (2) `testId` a `testContentVersion` klíče odpovídají testu, (3) každá odpověď patří k existující otázce a je jednou z jejích `options` a (4) klíč pokrývá všechny otázky testu. Nesoulad stavů, verzí nebo pokrytí je diagnostika s důvodem a klíč se nepoužije. Fáze 4 může pravidlo pokrytí zjemnit; do té doby platí konzervativní varianta (částečný klíč nikdy nevede k výsledku).
+
+### `answer-key.draft.json` a potvrzení
+
+Draft vzniká pouze v importním nástroji a **nikdy se nepublikuje**. Obsahuje u každé otázky kandidáta (`candidate`), stav `candidate` (právě jedna tučná možnost) nebo `uncertain` (žádná nebo více), rozpoznané tučné možnosti a signály, které detekci vyvolaly. Kandidát je pouze návrh.
+
+Kontrola je rozdělena na dva nezávislé kroky:
+- **Kontrola obsahu** (`content-confirmations.json`): čistý obraz otázky vedle extrahovaného textu, bez jakékoli informace o klíči. Publikace obsahu vyžaduje potvrzení všech otázek.
+- **Kontrola klíče** (`key-confirmations.json`): u každé otázky `confirmed` (odpověď se shoduje s kandidátem) nebo `corrected` (uživatel zadává správnou odpověď). Bez potvrzení **všech** otázek se `verified` klíč nevytvoří. Důvod rozdělení: kontrola klíče prozrazuje odpovědi, takže ji lze provést až po absolvování testu.
+
+### `explanations.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "testContentVersion": "<contentVersion>",
+  "items": { "<question-id>": { "text": "<vysvětlení ze zdroje>" } }
+}
+```
+
+Texty se zobrazují výhradně jako prostý text (nikdy jako HTML).
+
+## 5. Lokální importní pipeline PDF
+
+Vstupem je jediné oficiální PDF, ve kterém jsou správné odpovědi označeny tučným písmem přímo v zadání. Importní nástroj (`tools/`, TypeScript spouštěný přes `tsx`) se spouští lokálně při přípravě obsahu; není součástí runtime statického webu a nevyžaduje backend ani cloud.
+
+### Pracovní adresář
+
+Veškerá pracovní data jsou v `tools/work/<test-id>/` (v `.gitignore`, nikdy v `public/`): zdrojové PDF, extrakce, čistá reprezentace, `answer-key.draft.json`, kontrolní sestavy a potvrzení. Publikace do `public/tests/<test-id>/` je jediný krok, který zapisuje do servírovaných souborů.
+
+### Fáze
+
+1. **Extrakce** PDF do mezivýstupu: text s pozicí, fontem a signály tučného písma. Pokud textová extrakce nestačí, použije se OCR a vizuální kontrola (Fáze 2b).
+2. **Rekonstrukce** do čisté reprezentace otázek (zadání, možnosti) **bez jakéhokoli zvýraznění** a draftu klíče. Tučné písmo je pouze kandidátní indikace. Právě jedna tučná možnost → kandidát, žádná nebo více → `uncertain`; automaticky se nerozhoduje. Nástroj nikdy tiše nedoplňuje chybějící text ani odpovědi a hlásí nejistoty.
+3. **Vykreslení** čistých PNG/WebP z čisté reprezentace **jednotným stylem** (všechny možnosti stejné písmo, váha a barva). Celé stránky ani celé otázky se z originálu nikdy nevkládají; z originálu se vyřezávají jen vzorce, grafy, tabulky a obrázky (obecná pravidla, bez rámečku odpovědi a bez návěští možností, viz `docs/PDF_ANALYSIS.md`), ostatní je text. Názvy souborů nenesou žádnou informaci o odpovědi.
+4. **Kontrolní sestavy**: sestava obsahu (bez klíče) a samostatná sestava klíče (kandidáti a nejistoty).
+5. **Publikace obsahu**: po potvrzení všech otázek v kontrole obsahu vytvoří `test.json` (včetně `contentVersion`), zkopíruje obrázky a přidá záznam do katalogu. Klíč zůstane neověřený a v `test.json` se neuvede.
+6. **Publikace klíče**: po potvrzení všech otázek v kontrole klíče vytvoří `answer-key.json` (`verified`, vázaný na `contentVersion`) a nastaví `answerKey` v `test.json`. Je to samostatný příkaz, takže ho lze spustit i později.
+
+Publikace povoluje pouze seznam souborů (`test.json`, `questions/*`, `answer-key.json`, `explanations.json`) a výstup validuje stejnými schématy jako aplikace. Bez potvrzení zůstává klíč neověřený a aplikace jej nesmí použít k hodnocení.
+
+### Validátor obsahu
+
+`npm run validate:content` (součást `npm run build`) ověří `public/tests` stejnými schématy: platnost katalogu a definic, existenci a bezpečnost cest, konzistenci klíče a definice, přítomnost obrázků a **absenci zakázaných souborů** (PDF, `*.draft.json`, kontrolní sestavy, potvrzení, cokoli mimo seznam). Selhání zastaví build.
+
+### Rozdělení Fáze 2a / 2b
+
+Fáze 2a staví a testuje mechaniku pipeline na syntetickém PDF vytvořeném lokálně z jasně smyšleného obsahu. Ladění na skutečném SCIO PDF (layout, tabulky, matematika, falešně tučné písmo, OCR) je Fáze 2b.
+
+**Důležitá hranice statické aplikace:** oddělený soubor není bezpečnostní ochrana. Pokud `answer-key.json` je součástí statického webu, technicky jej lze stáhnout nebo prohlédnout. Oddělení zajišťuje, že klíč není viditelný v testovacím UI ani v otázkových obrázcích, nikoli že jej lze utajit před technicky zdatným uživatelem. Skutečné utajení klíče by vyžadovalo serverové vyhodnocování, které je mimo rozsah projektu.
+
+## 6. Testovací engine
+
+### Stavy pokusu
+
+Doporučené stavy:
+- `in_progress` — pokus probíhá;
+- `submitted` — uživatel jej odevzdal;
+- `auto_submitted` — odevzdán po vypršení limitu;
+- `abandoned` — uživatel jej výslovně ukončil bez výsledku, pokud bude tato možnost implementována.
+
+Dokončený pokus se nesmí znovu otevřít pro úpravy. Pro opakování se vytvoří nový pokus. Prohlížení po odevzdání je read-only.
+
+### Časovač
+
+Při vytvoření časovaného pokusu vypočítat a uložit `startedAt` a `deadlineAt` (epoch milliseconds). Zbývající čas se vždy odvodí jako `max(0, deadlineAt - now)`. Interval v UI slouží pouze k překreslování displeje; není zdrojem pravdy.
+
+Při obnovení stránky:
+1. načíst pokus;
+2. pokud je `in_progress` a `deadlineAt` již uplynul, provést idempotentní automatické odevzdání;
+3. jinak zobrazit vypočtený zbývající čas.
+
+Pokud test obsahuje oddílové limity a přechody mezi oddíly, musí být pravidla výslovně definována v metadatech/konfiguraci. Nepředpokládat, že čas lze přenášet mezi oddíly.
+
+### Odpovědi a navigace
+
+Odpověď je jedna z `A | B | C | D | E | null`. Uložení změny musí být asynchronní a odolné vůči rychlému přepínání otázek. Zobrazit indikaci ukládání/chyby, pokud zápis selže.
+
+Označení k návratu je samostatný boolean. Stav otázky v navigačním archu se odvozuje z odpovědi a příznaku označení; nemá se ukládat jako redundantní textový status.
+
+### Režimy
+
+- `full_test`: všechny oddíly v definovaném pořadí;
+- `section`: jeden vybraný oddíl;
+- `random_practice`: náhodný výběr z dostupného okruhu;
+- `wrong_answers`: pouze dříve chybné otázky s ověřeným vyhodnocením;
+- `untimed_practice`: procvičování bez časového limitu.
+
+U náhodného výběru uložit skutečně vybraný seznam ID otázek do pokusu, aby šlo pokus obnovit a auditovat. Počet náhodně vybraných otázek je uživatelská volba nebo konfigurovaná hodnota; nesmí být vydáván za oficiální parametr testu.
+
+## 7. Vyhodnocení
+
+Vyhodnocovací funkce dostane:
+- definici testu;
+- seznam ID otázek v pokusu;
+- odpovědi;
+- ověřený answer key;
+- explicitní scoring konfiguraci.
+
+Pokud chybí klíč nebo potřebná pravidla bodování, funkce vrátí stav `not_available` a důvod. Nesmí vrátit nulu ani odhad.
+
+Oddělit:
+- počet správných;
+- počet chybných;
+- počet nezodpovězených;
+- případné bodové skóre podle ověřených pravidel;
+- procentní úspěšnost pouze pokud je její definice jednoznačná.
+
+Neslučovat automaticky počet správných odpovědí s oficiálním skóre nebo percentilem. Percentil lze zobrazit jen tehdy, pokud existuje ověřený podklad a popsaný výpočet.
+
+## 8. Statistiky
+
+Statistiky jsou odvozeny z uložených pokusů a musí respektovat dostupnost klíče:
+- úspěšnost: pouze vyhodnotitelné pokusy;
+- výsledky podle oddílu: jen oddíly s vyhodnotitelnými daty;
+- průměrný čas: jen z platných časových záznamů;
+- slabá témata: pouze pokud otázky mají ověřené `topicId` a dostatečný počet vyhodnotitelných odpovědí.
+
+Zobrazení prázdného grafu nebo stavu „Zatím není dost dat“ je správnější než zavádějící nula.
+
+## 9. Import a export
+
+Exportovat verzovaný JSON balíček obsahující:
+- `backupSchemaVersion`;
+- čas vytvoření;
+- uživatelská nastavení;
+- pokusy a odpovědi;
+- případná uživatelská metadata.
+
+Definice testů a obrázky nejsou součástí uživatelské zálohy, protože jsou statickými soubory aplikace. Při importu validovat strukturu, verzi, typy, limity velikosti a vazby na známá ID testů/otázek. Neznámé testy zachovat jen tehdy, pokud je datový model bezpečně podporuje; jinak import odmítnout s jasným vysvětlením.
+
+Import nesmí bez potvrzení přepsat existující data. Nabídnout bezpečnou strategii: sloučit bez duplicit podle ID nebo nahradit všechna uživatelská data. Před nahrazením vytvořit export stávajících dat, pokud je to technicky možné.
+
+## 10. Chybové a prázdné stavy
+
+- Katalog nelze načíst: vysvětlit problém s datovým souborem.
+- Definice testu neprojde validací: označit test jako nedostupný a uvést konkrétní diagnostiku.
+- Obrázek otázky chybí: zobrazit identifikaci otázky a cestu; neumožnit odevzdat pokus jako kompletní, dokud uživatel nerozhodne, zda pokračovat podle definovaných pravidel.
+- IndexedDB není dostupná nebo zápis selže: jasně varovat před rizikem ztráty dat; nehlásit úspěšné uložení.
+- Klíč chybí: umožnit absolvování, ale deaktivovat hodnocení správnosti.
+- Statistiky nemají dost dat: zobrazit prázdný stav.
+
+## 11. Přístupnost a responzivita
+
+- Všechny odpovědi a ovládací prvky musí být ovladatelné klávesnicí.
+- Zřetelné focus stavy, sémantické popisky a dostatečný kontrast.
+- Klávesové zkratky nesmí kolidovat s psaním do formulářů.
+- Na mobilu zachovat snadno dosažitelnou navigaci a čitelnou velikost obrázku; umožnit jeho zvětšení bez ztráty vybrané odpovědi.
+- Respektovat `prefers-reduced-motion` a nepoužívat animace, které nejsou funkčně potřebné.
+
+## 12. Testování architektury
+
+Unit testy: validace metadat, časovač, přechody stavů, výběr otázek, bodování, agregace statistik a import/export.
+
+Integrační testy: repository nad IndexedDB (např. s testovacím shimem), obnovení pokusu, autosave, odevzdání a obnova zálohy.
+
+E2E testy: katalog → spuštění → odpovědi → odevzdání → rozbor; obnovení rozpracovaného pokusu; vypršení času; chybějící klíč.

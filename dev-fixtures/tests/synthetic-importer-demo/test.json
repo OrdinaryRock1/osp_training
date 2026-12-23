@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "synthetic-importer-demo",
+  "contentVersion": "d04f9528fa1aad39",
+  "title": "SYNTETICKÝ TEST: demo importní pipeline (není oficiální)",
+  "metadata": {
+    "source": "syntetická vývojová data vygenerovaná nástrojem tools/dev-fixtures",
+    "verified": true,
+    "date": "2024-05",
+    "dateLabel": "SYNTETICKÝ květen 2024",
+    "variant": "S1"
+  },
+  "sections": [
+    {
+      "id": "section-1",
+      "title": "SYNTHETIC SECTION ONE",
+      "order": 1,
+      "timeLimitSeconds": 600,
+      "questions": [
+        {
+          "id": "section-1-q1",
+          "order": 1,
+          "image": "questions/section-1-q1.png",
+          "options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "topicId": null
+        },
+        {
+          "id": "section-1-q2",
+          "order": 2,
+          "image": "questions/section-1-q2.png",
+          "options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "topicId": null
+        }
+      ]
+    },
+    {
+      "id": "section-2",
+      "title": "SYNTHETIC SECTION TWO",
+      "order": 2,
+      "timeLimitSeconds": null,
+      "questions": [
+        {
+          "id": "section-2-q1",
+          "order": 1,
+          "image": "questions/section-2-q1.png",
+          "options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "topicId": null
+        }
+      ]
+    }
+  ],
+  "answerKey": {
+    "file": "answer-key.json",
+    "status": "verified"
+  }
+}

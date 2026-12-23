@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "tests": [
+    {
+      "id": "synthetic-importer-demo",
+      "definition": "./tests/synthetic-importer-demo/test.json"
+    },
+    {
+      "id": "synthetic-upcoming",
+      "definition": "./tests/synthetic-upcoming/test.json"
+    },
+    {
+      "id": "synthetic-unverified",
+      "definition": "./tests/synthetic-unverified/test.json"
+    },
+    {
+      "id": "synthetic-broken-json",
+      "definition": "./tests/synthetic-broken-json/test.json"
+    },
+    {
+      "id": "synthetic-bad-version",
+      "definition": "./tests/synthetic-bad-version/test.json"
+    },
+    {
+      "id": "synthetic-missing-images",
+      "definition": "./tests/synthetic-missing-images/test.json"
+    },
+    {
+      "id": "synthetic-bad-path",
+      "definition": "./tests/synthetic-bad-path/test.json"
+    }
+  ]
+}

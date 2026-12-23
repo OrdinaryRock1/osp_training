@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "testContentVersion": "<contentVersion>",
+  "items": {
+    "<question-id>": { "text": "<vysvětlení převzaté ze zdroje>" }
+  }
+}

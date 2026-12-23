@@ -1,0 +1,19 @@
+/** Textové zobrazení časového limitu. `null` znamená „není ověřen“, nikoli „bez limitu“. */
+export function formatTimeLimit(seconds: number | null): string {
+  if (seconds === null) return 'Časový limit není ověřen';
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (rest === 0) return `${minutes} min`;
+  return minutes === 0 ? `${rest} s` : `${minutes} min ${rest} s`;
+}
+
+export function pluralQuestions(count: number): string {
+  if (count === 1) return '1 otázka';
+  if (count >= 2 && count <= 4) return `${count} otázky`;
+  return `${count} otázek`;
+}
+
+/** Syntetická vývojová data se označují prefixem `synthetic-` v id. */
+export function isSyntheticId(id: string): boolean {
+  return id.startsWith('synthetic-');
+}

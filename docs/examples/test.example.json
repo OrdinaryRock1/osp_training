@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "<test-id>",
+  "contentVersion": "<hash-nebo-verze-obsahu>",
+  "title": "<ověřený název>",
+  "metadata": {
+    "source": "<identifikace zdroje>",
+    "verified": false,
+    "date": "<volitelné: YYYY-MM nebo YYYY-MM-DD>",
+    "dateLabel": "<volitelné: ověřené označení období>",
+    "variant": "<volitelné: ověřená varianta>"
+  },
+  "sections": [
+    {
+      "id": "<section-id>",
+      "title": "<název oddílu>",
+      "order": 1,
+      "timeLimitSeconds": null,
+      "questions": [
+        {
+          "id": "<question-id>",
+          "order": 1,
+          "image": "questions/<question-id>.png",
+          "options": ["A", "B", "C", "D", "E"],
+          "topicId": null
+        }
+      ]
+    }
+  ],
+  "answerKey": { "file": "answer-key.json", "status": "unverified" },
+  "explanations": { "file": "explanations.json" }
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "tests": [
+    {
+      "id": "<unikatni-test-id>",
+      "definition": "./tests/<unikatni-test-id>/test.json"
+    }
+  ]
+}

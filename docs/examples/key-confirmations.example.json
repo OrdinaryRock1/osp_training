@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "testId": "<test-id>",
+  "items": [
+    { "questionId": "<question-id>", "decision": "confirmed", "answer": "<totéž jako kandidát>" },
+    { "questionId": "<jina-question-id>", "decision": "corrected", "answer": "<odpověď zadaná uživatelem>" }
+  ]
+}
