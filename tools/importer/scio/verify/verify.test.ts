@@ -1358,6 +1358,11 @@ describe('kontrola mezery uvnitř slova (čisté)', () => {
     ).toEqual([]);
   });
 
+  it('mezera stlačená zarovnáním do bloku (≈0,19 velikosti písma) není chyba', () => {
+    const squeezed = lineOf(word('tři', 100, 110), word('hvězdičky', 111.9, 150));
+    expect(tightBreaks([squeezed])).toEqual([]);
+  });
+
   it('jednotlivá písmena (proměnné ve vzorci) a velký odstup se nehlásí', () => {
     const formula = lineOf(word('x', 100, 106), word('y', 107, 113), word('Slovo', 120, 150));
     expect(tightBreaks([formula])).toEqual([]);

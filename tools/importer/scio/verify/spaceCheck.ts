@@ -7,11 +7,14 @@ import { canon } from './source';
  * Mezera uvnitř slova. Zdrojové PDF někdy skládá slovo ze dvou úseků textu, mezi nimiž není znak
  * mezery, jen odstup daný sazbou (např. „Něk“ + „teré“ s odstupem ≈ 0,14 velikosti písma).
  * `pdftotext` takový odstup čte jako konec slova, takže ho porovnání textu bez mezer ani
- * Poppler sám nepozná. Rozhoduje odstup: mezi slovy s odstupem menším než zřetelná mezera
- * (`TIGHT_GAP_EM`) nesmí být v obrázku mezera. Hodnota je záměrně vlastní (nesdílí se s parserem,
- * `needsSpace` v `structure.ts`), aby kontrola neopakovala jeho chybu.
+ * Poppler sám nepozná. Rozhoduje odstup: mezi slovy s odstupem menším než `TIGHT_GAP_EM` nesmí být
+ * v obrázku mezera. Poppler znak mezery od odstupu nerozliší, proto práh leží pod nejmenší
+ * naměřenou mezerou (v 9 PDF má ze ≈30 000 dvojic slov nejmenší odstup mezera stlačená
+ * zarovnáním do bloku ≈0,18 velikosti písma; jediný menší odstup, ≈0,14, je „Něk“ + „teré“).
+ * Velikost písma se bere z výšky obou slov (ne celého řádku, který může obsahovat větší písmo).
+ * Hodnota je záměrně vlastní (nesdílí se s parserem, `needsSpace` v `structure.ts`).
  */
-export const TIGHT_GAP_EM = 0.18;
+export const TIGHT_GAP_EM = 0.16;
 /** Kolik znaků z okraje slov se porovnává. */
 const EDGE = 8;
 
@@ -28,12 +31,12 @@ const firstLetter = /^\p{L}/u;
 export function tightBreaks(lines: PLine[]): TightBreak[] {
   const out: TightBreak[] = [];
   for (const line of lines) {
-    const size = (line.y1 - line.y0) / 1.15;
-    if (size <= 0) continue;
     const words: PWord[] = line.words;
     for (let i = 0; i + 1 < words.length; i++) {
       const a = words[i]!;
       const b = words[i + 1]!;
+      const size = Math.min(a.y1 - a.y0, b.y1 - b.y0) / 1.15;
+      if (size <= 0) continue;
       const gapEm = (b.x0 - a.x1) / size;
       if (gapEm < -0.05 || gapEm >= TIGHT_GAP_EM) continue;
       if (!lastLetter.test(a.text) || !firstLetter.test(b.text)) continue;
