@@ -15,7 +15,7 @@ import { DEFAULT_WORK_ROOT, workPaths } from './workdir';
 
 const USAGE = `Lokální importní nástroj (jen pro přípravu obsahu; není součástí aplikace)
 
-Použití: npm run importer -- <příkaz> <test-id> [--work <adresář>] [--public <adresář>] [--allow-synthetic]
+Použití: npm run importer -- <příkaz> <test-id> [--work <adresář>] [--public <adresář>] [--allow-synthetic] [--replace]
 
 Příkazy (v tomto pořadí):
   synthetic         vytvoří SYNTETICKÉ demo PDF a meta.json v pracovním adresáři (nic ze SCIO)
@@ -25,6 +25,7 @@ Příkazy (v tomto pořadí):
   reports           kontrola OBSAHU (bez klíče) a šablona potvrzení obsahu do review/
   key-reports       kontrola KLÍČE do review/ (PROZRAZUJE odpovědi; spusťte až když ji chcete provést)
   publish-content   po potvrzení obsahu publikuje test do public/tests/<id>/
+                    (--replace vymění už publikovaný obsah; při chybě zůstane původní)
   publish-key       po potvrzení každé otázky klíče publikuje ověřený answer-key.json
 `;
 
@@ -33,9 +34,9 @@ const flag = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
+const VALUE_FLAGS = ['--work', '--public'];
 const positional = args.filter(
-  (a, i) =>
-    !a.startsWith('--') && !(args[i - 1]?.startsWith('--') && args[i - 1] !== '--allow-synthetic'),
+  (a, i) => !a.startsWith('--') && !VALUE_FLAGS.includes(args[i - 1] ?? ''),
 );
 const [command, testId] = positional;
 
@@ -97,7 +98,13 @@ try {
       break;
     }
     case 'publish-content': {
-      const test = await publishContent({ workRoot, publicDir, testId, allowSynthetic });
+      const test = await publishContent({
+        workRoot,
+        publicDir,
+        testId,
+        allowSynthetic,
+        replace: args.includes('--replace'),
+      });
       console.log(
         `Publikováno: ${test.id} (contentVersion ${test.contentVersion}). Klíč zůstává nepublikovaný.`,
       );

@@ -104,6 +104,10 @@ export async function resolvePoppler(): Promise<PopplerTools> {
 
 // ---------- model ----------
 
+/** Složené slovo rozdělené ve spojovníku („kulturně-“ / „-sociálním“) má ve větě jen jeden. */
+export const joinSplitCompounds = (raw: string): string =>
+  raw.replace(/(\p{L})-[^\S\n]*\n-(?=\p{L})/gu, '$1-');
+
 /** Slovo s polohou; souřadnice v bodech, počátek vlevo NAHOŘE (jako v Poppleru). */
 export interface PWord {
   text: string;
@@ -259,7 +263,7 @@ export async function readPopplerDoc(pdfPath: string, tools: PopplerTools): Prom
       page: i + 1,
       width: b.width,
       height: b.height,
-      raw: rawPages[i]!.normalize('NFC'),
+      raw: joinSplitCompounds(rawPages[i]!.normalize('NFC')),
       words: b.words,
       segments: segments[i]!,
     })),

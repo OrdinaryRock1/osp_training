@@ -58,6 +58,13 @@ export interface CropSpec {
    * možností otázky, má-li výraz některé z nich tučné písmo.
    */
   redraw?: { spec: RedrawSpec; canvas: Rect };
+  /**
+   * Totéž jako záloha u možností bez tučného písma: most ji použije, když jsou stejné znaky v hotových
+   * výřezech různě silné (viz `verify/glyphWeight.ts`).
+   */
+  redrawFallback?: { spec: RedrawSpec; canvas: Rect };
+  /** Textové běhy možnosti (pro měření síly tahů). */
+  glyphRuns?: TextRun[];
 }
 
 export type StemUnit =
@@ -78,6 +85,8 @@ const SIZE_DOWN = 0.28;
 /** Nejmenší výška bílého pásma, které odděluje dvě části obsahu. */
 const MIN_GAP = 0.5;
 const BAR_EDGE = 2.5;
+/** Běhy možností, jejichž velikost se liší nejvýš o tolik, jsou totéž písmo (ne index). */
+const SAME_SIZE_TOLERANCE = 0.12;
 
 const lineTop = (l: Line) => Math.max(...l.runs.map((r) => r.y + r.size * SIZE_UP));
 const lineBottom = (l: Line) => Math.min(...l.runs.map((r) => r.y - r.size * SIZE_DOWN));
@@ -398,12 +407,18 @@ type CenteredLine = Pick<Line, 'x0' | 'x1' | 'text'>;
 /**
  * Pokračování vycentrované věty: shodný střed, horní řádek bez koncové interpunkce a dolní začíná
  * slovem z malých písmen (ne proměnnou, takže podmínky „x > 0“ / „y < 0“ zůstávají zvlášť).
+ * Číslem nebo závorkou smí začínat jen tehdy, když horní řádek končí slovem a dolní je věta.
  */
 export function isCenteredContinuation(upper: CenteredLine, lower: CenteredLine): boolean {
+  const above = upper.text.trim();
+  const below = lower.text.trim();
+  if (Math.abs((upper.x0 + upper.x1) / 2 - (lower.x0 + lower.x1) / 2) > 3) return false;
+  if (/[.?!:;…)”"]$/u.test(above)) return false;
+  if (/^\p{Ll}{2,},?\s+\p{L}{2,}/u.test(below)) return true;
   return (
-    Math.abs((upper.x0 + upper.x1) / 2 - (lower.x0 + lower.x1) / 2) <= 3 &&
-    !/[.?!:;…)”"]\s*$/u.test(upper.text.trim()) &&
-    /^\p{Ll}{2,},?\s+\p{L}{2,}/u.test(lower.text.trim())
+    /(?:^|\s)\p{Ll}{2,}$/u.test(above) &&
+    /^(?:\d+(?:,\d+)?\s*(?:%|\p{L})|\(\p{L}{2,})/u.test(below) &&
+    (below.match(/\p{L}{3,}/gu)?.length ?? 0) >= 2
   );
 }
 
@@ -582,12 +597,14 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
         label: letters[k]!,
         group: `g${groupsOfLabels.findIndex((g) => g.includes(k)) + 1}`,
         bold: inside.some((r) => r.bold && r.str.trim() !== ''),
+        glyphRuns: inside,
       });
     });
     // Tučné písmo ve výrazu některé možnosti (označení odpovědi): všechny možnosti se vykreslí znovu
     // z dat PDF stejným netučným písmem a bez rámečku. Nejde-li to (graf, nezobrazitelné znaky), zůstává
     // tučné písmo důvodem, proč se výřez nepoužije.
-    if (crops.some((cr) => cr.bold)) {
+    const anyBold = crops.some((cr) => cr.bold);
+    {
       const redrawable =
         crops.every((cr) => !cr.graphic) &&
         insides.every((rs) => !rs.some((r) => /[\uE000-\uF8FF]/u.test(r.str)));
@@ -611,15 +628,25 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
           c.rules.filter((ru) => !frameRuleSet.has(ru) && overlaps(ruleRect(ru, 0.5, 0), cr.roi)),
         );
         const barRules = inRoi.map((rs, k) => rs.filter((ru) => isBar(ru, insides[k]!)));
-        if (inRoi.some((rs, k) => rs.some((ru) => !barRules[k]!.includes(ru))))
+        const strayRule = inRoi.some((rs, k) => rs.some((ru) => !barRules[k]!.includes(ru)));
+        if (anyBold && strayRule)
           problems.push('v oblasti možností je čára, která není zlomkovou čárou (zbytek rámečku)');
         const ts = barRules
           .flat()
           .map((ru) => ru.t ?? 0.5)
           .sort((a, b) => a - b);
         const t = ts.length ? ts[Math.floor(ts.length / 2)]! : 0.5;
+        // Drobné rozdíly velikosti písma mezi možnostmi by hinting změnil na různě silné čáry.
+        const sizes = insides
+          .flat()
+          .filter((r) => r.str.trim() !== '')
+          .map((r) => r.size)
+          .sort((a, b) => a - b);
+        const common = sizes[Math.floor(sizes.length / 2)] ?? 0;
+        const evenSize = (size: number) =>
+          Math.abs(size - common) <= SAME_SIZE_TOLERANCE * common ? common : size;
         crops.forEach((cr, k) => {
-          cr.redraw = {
+          const redraw = {
             canvas: { x0: canvasX0, x1: canvasX1, y0: cr.roi.y0 - 4, y1: cr.roi.y1 + 4 },
             spec: {
               runs: insides[k]!.filter((r) => r.str.trim() !== '').map((r) => ({
@@ -627,7 +654,7 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
                 x: r.x,
                 y: r.y,
                 w: r.w,
-                size: r.size,
+                size: evenSize(r.size),
                 italic: r.italic,
               })),
               rules: barRules[k]!.map((ru) => ({
@@ -639,7 +666,10 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
               })),
             },
           };
-          cr.bold = false;
+          if (anyBold) {
+            cr.redraw = redraw;
+            cr.bold = false;
+          } else if (!strayRule) cr.redrawFallback = redraw;
         });
       }
     }

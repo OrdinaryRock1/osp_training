@@ -281,7 +281,14 @@ export function inlinesFor(
   const parts: Inline[] = [];
   let prevEndsWithSpace = true;
   lines.forEach((line, index) => {
-    if (index > 0 && !prevEndsWithSpace) parts.push({ text: ' ' });
+    // Složené slovo rozdělené ve spojovníku má spojovník na konci řádku i na začátku dalšího
+    // („kulturně-“ / „-sociálním“); ve slově je jen jeden.
+    const before = lines[index - 1]?.text ?? '';
+    const splitCompound = /\p{L}-$/u.test(before) && /^-\p{L}/u.test(line.text);
+    if (index > 0 && splitCompound) {
+      const last = parts[parts.length - 1]!;
+      last.text = last.text.replace(/-\s*$/u, '');
+    } else if (index > 0 && !prevEndsWithSpace) parts.push({ text: ' ' });
     let prev: TextRun | null = null;
     let text = '';
     for (const run of line.runs) {

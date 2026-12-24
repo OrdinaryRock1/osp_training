@@ -70,7 +70,9 @@ Pravidla jsou obecná (`tools/importer/scio/crops.ts`, `inkgrid.ts`), nezávisej
 ## Velikost výřezů a vycentrované věty
 
 - Výřezy v zadání a možnostech se zobrazují tak, aby jejich písmo odpovídalo okolnímu textu (`cropSize.ts`): 18 px × 1,08 (poměr verzálek Arial/Times) / převažující velikost písma v oblasti otázky. Všechny možnosti jedné otázky mají jedno měřítko; kdyby se nejširší výřez nevešel, zmenší se celá sada a most to vypíše (v 9 PDF se to nestalo). Kontextové výřezy (instrukce, společné tabulky) se nezvětšují. `scio:verify` hlásí `crop-size`, je-li poměr mimo 1,75–2,2 px/b.
-- Vycentrovaná věta zalomená na dva řádky se nedělí jen kvůli mezeře (`isCenteredContinuation` v `crops.ts`): horní řádek bez koncové interpunkce a dolní začíná slovem z malých písmen, za nímž je další slovo. Pokračování začínající číslicí nebo závorkou zůstává rozdělené.
+- Vycentrovaná věta zalomená na dva řádky se nedělí jen kvůli mezeře (`isCenteredContinuation` v `crops.ts`): horní řádek bez koncové interpunkce a dolní začíná slovem z malých písmen, za nímž je další slovo. Číslicí nebo závorkou smí pokračování začínat jen tehdy, když horní řádek končí slovem a dolní obsahuje aspoň dvě slova (podmínky „x > 0“ zůstávají zvlášť).
+- Složené slovo rozdělené ve spojovníku („kulturně-“ / „-sociálním“) má ve větě jeden spojovník. Totéž dělá kontrola s textem z Poppleru.
+- Síla tahů: `glyphWeight.ts` měří inkoust stejných znaků (číslice, znaménka, samostatná písmena) v hotových výřezech možností a porovnává nejsilnější výskyt v každé možnosti; poměr nad 1,3 je v `scio:verify` FAIL (`glyph-weight`). Most v takovém případě vykreslí všechny možnosti znovu jednotným netučným písmem. Duben 2026 A č. 57 a B č. 56 měly poměr 1,86 a 1,87, ostatní otázky všech testů nejvýš 1,20. Znak v PDF tučný nebyl: měl o něco větší písmo a hinting mu zaokrouhlil čáry na 2 px místo 1 px. Rozdíl znamének uvnitř výrazu, který mají všechny možnosti (květen 2026 A č. 57), nález nevyvolá.
 - Každá otázka se vykresluje v nové stránce prohlížeče; bez toho se zmenšené výřezy lišily o 1 úroveň šedi podle toho, co se vykreslilo před nimi.
 
 ## Časové limity

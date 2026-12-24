@@ -27,7 +27,9 @@ import {
 } from './outputs';
 import { analyzeStructure, type Paragraph, type ReviewReason } from './structure';
 import { snapshot } from './verify/dom';
+import { unevenGlyphs, type GlyphImage } from './verify/glyphWeight';
 import type { CropRef, Manifest } from './verify/manifest';
+import { decodePng } from './verify/pixels';
 
 export interface BridgeOptions {
   pdfPath: string;
@@ -437,17 +439,42 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
         // Možnosti s tučným výrazem se kreslí znovu z dat PDF (všechny možnosti stejně).
         const redrawnSet = optSpecs.length > 0 && optSpecs.every((s) => s.redraw);
         let optGeo: Array<(CropGeometry & { redrawn?: RedrawGeometry }) | { problem: string }>;
-        if (redrawnSet) {
+        const redrawAll = async () => {
           const canvases = [];
           for (const s of optSpecs)
             canvases.push({
               img: await renderer.redraw(s.redraw!.spec, s.redraw!.canvas),
               canvas: s.redraw!.canvas,
             });
-          optGeo = cutRedrawn(canvases, CROP_SCALE, PAD).map((g) =>
+          return cutRedrawn(canvases, CROP_SCALE, PAD).map((g) =>
             'problem' in g ? g : { region: g.region, ink: g.ink, pad: PAD, redrawn: g },
           );
-        } else optGeo = finalizeCrops(ink, optSpecs, { common: true });
+        };
+        if (redrawnSet) optGeo = await redrawAll();
+        else {
+          optGeo = finalizeCrops(ink, optSpecs, { common: true });
+          // Stejný znak silnější jen v některé možnosti (viz `glyphWeight.ts`): kreslí se znovu všechny.
+          const geos = optGeo.flatMap((g) => ('problem' in g ? [] : [g]));
+          if (geos.length === optSpecs.length && optSpecs.every((s) => s.redrawFallback)) {
+            const images: GlyphImage[] = [];
+            for (const [i, s] of optSpecs.entries()) {
+              const { region } = geos[i]!;
+              const png = await renderer.crop({ page: s.page, ...region }, s.masks);
+              const runs = (s.glyphRuns ?? []).map((r) => ({
+                str: r.str,
+                x: r.x,
+                w: r.w,
+                y0: r.y - 0.22 * r.size,
+                y1: r.y + 0.89 * r.size,
+              }));
+              images.push({ img: decodePng(png), region, runs });
+            }
+            if (unevenGlyphs(images).length > 0) {
+              for (const s of optSpecs) s.redraw = s.redrawFallback;
+              optGeo = await redrawAll();
+            }
+          }
+        }
         const geoProblems = [...stemGeo, ...optGeo].flatMap((g) =>
           'problem' in g ? [g.problem] : [],
         );

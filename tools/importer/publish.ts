@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   buildVerifiedKey,
@@ -35,6 +35,8 @@ export interface PublishOptions {
   testId: string;
   /** Povolí syntetická data (id `synthetic-…`); jen pro vývoj, nikdy pro produkční `public/`. */
   allowSynthetic?: boolean;
+  /** Nahradí už publikovaný obsah testu; při chybě zůstane původní verze. */
+  replace?: boolean;
   now?: Date;
 }
 
@@ -90,7 +92,7 @@ async function readParsed<T>(
 /**
  * Publikace OBSAHU testu do `public/tests/<id>/`. Vyžaduje potvrzení všech otázek v kontrole
  * obsahu. Klíč se nepublikuje (to dělá `publishKey`), takže `test.json` ho neobsahuje.
- * Při selhání validace se změny vrátí zpět.
+ * Nová verze se nejdřív celá připraví a ověří mimo `public/`; při chybě zůstane původní stav.
  */
 export async function publishContent(options: PublishOptions): Promise<TestDefinition> {
   const { workRoot, publicDir, testId } = options;
@@ -202,38 +204,69 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
     flattenQuestions(parsed.data).map((q) => imageBytes.get(q.question.id)!),
   );
 
-  const testsDir = join(publicDir, 'tests');
-  const targetDir = join(testsDir, testId);
-  if (await exists(targetDir)) {
-    throw new PublishError([
-      `Test „${testId}“ už je publikován (${targetDir}). Pro opětovnou publikaci jej nejdřív ručně odstraňte.`,
-    ]);
+  const targetDir = join(publicDir, 'tests', testId);
+  const staging = join(workRoot, '.publish', testId);
+  const backup = join(workRoot, '.publish', `${testId}.old`);
+  // Přerušená výměna (pád mezi dvěma přejmenováními): původní verze se nejdřív vrátí.
+  if (await exists(backup)) {
+    if (await exists(targetDir)) await rm(backup, { recursive: true, force: true });
+    else await rename(backup, targetDir);
   }
-  try {
-    await mkdir(join(targetDir, 'questions'), { recursive: true });
-    for (const question of ir.questions) {
-      await copyFile(
-        join(paths.questionsDir, `${question.id}.png`),
-        join(targetDir, 'questions', `${question.id}.png`),
-      );
-    }
-    await writeFile(
-      join(targetDir, 'test.json'),
-      `${JSON.stringify(serializeTest(parsed.data), null, 2)}\n`,
-      'utf8',
-    );
-    await generateCatalog(publicDir);
+  const replacing = await exists(targetDir);
+  if (replacing) {
+    if (!options.replace)
+      throw new PublishError([
+        `Test „${testId}“ už je publikován (${targetDir}). Pro výměnu za novou verzi použijte --replace.`,
+      ]);
+    // Klíč a vysvětlení jsou vázané na verzi obsahu; výměna je nesmí tiše zahodit.
+    const bound: string[] = [];
+    for (const f of ['answer-key.json', 'explanations.json'])
+      if (await exists(join(targetDir, f))) bound.push(f);
+    if (bound.length)
+      throw new PublishError([
+        `Publikovaný test „${testId}“ obsahuje ${bound.join(' a ')}; výměna obsahu by je zneplatnila. Nejdřív je ručně odstraňte.`,
+      ]);
+  }
 
-    const report = await validateContent(publicDir, { allowSynthetic: options.allowSynthetic });
-    if (!report.ok) {
+  const assertValid = async (dir: string) => {
+    const report = await validateContent(dir, { allowSynthetic: options.allowSynthetic });
+    if (!report.ok)
       throw new PublishError(
         report.issues.filter((i) => i.level === 'error').map((i) => `${i.path}: ${i.message}`),
       );
+  };
+
+  // 1) Celá nová verze se připraví a ověří stranou; `public/` se zatím nemění.
+  const stagedDir = join(staging, 'tests', testId);
+  await rm(staging, { recursive: true, force: true });
+  try {
+    await mkdir(join(stagedDir, 'questions'), { recursive: true });
+    for (const [id, bytes] of imageBytes)
+      await writeFile(join(stagedDir, 'questions', `${id}.png`), bytes);
+    await writeFile(
+      join(stagedDir, 'test.json'),
+      `${JSON.stringify(serializeTest(parsed.data), null, 2)}\n`,
+      'utf8',
+    );
+    await generateCatalog(staging);
+    await assertValid(staging);
+
+    // 2) Výměna dvěma přejmenováními; při jakékoli chybě se vrátí původní verze.
+    await mkdir(join(publicDir, 'tests'), { recursive: true });
+    if (replacing) await rename(targetDir, backup);
+    try {
+      await rename(stagedDir, targetDir);
+      await generateCatalog(publicDir);
+      await assertValid(publicDir);
+    } catch (error) {
+      await rm(targetDir, { recursive: true, force: true });
+      if (replacing) await rename(backup, targetDir);
+      await generateCatalog(publicDir);
+      throw error;
     }
-  } catch (error) {
-    await rm(targetDir, { recursive: true, force: true });
-    await generateCatalog(publicDir);
-    throw error;
+    await rm(backup, { recursive: true, force: true });
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
   return parsed.data;
 }

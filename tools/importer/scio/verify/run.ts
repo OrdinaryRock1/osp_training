@@ -21,7 +21,15 @@ import {
   type ContextExpect,
   type Finding,
 } from './checks';
-import { checkCrop, checkOptionSet, cropChars, toTop, type OptionImage } from './cropCheck';
+import {
+  checkCrop,
+  checkOptionSet,
+  cropChars,
+  glyphRunsIn,
+  toTop,
+  type OptionImage,
+} from './cropCheck';
+import { checkGlyphWeights } from './glyphWeight';
 import { paragraphStartFindings } from './paragraphs';
 import { checkCropSize } from './cropSizeCheck';
 import { spaceSplitFindings } from './spaces';
@@ -305,6 +313,11 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
           if (ref && png) imgs.push({ ref, img: decodePng(png) });
         }
         for (const f of checkOptionSet(imgs)) add(q.number, f);
+        const glyphs = imgs.map(({ ref, img }) => {
+          const src = doc.pages.find((p) => p.page === ref.page)!;
+          return { img, region: ref.region, runs: glyphRunsIn(src, ref.region) };
+        });
+        for (const f of checkGlyphWeights(glyphs)) add(q.number, f);
         // Zobrazená šířka (celé px v atributu width) musí odpovídat přirozené šířce ve stejném poměru.
         const shownCrops = withCrop
           .map((o) => r.crops.find((c) => c.id === o.cropIds[0]))

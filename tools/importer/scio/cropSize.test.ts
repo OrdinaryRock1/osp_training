@@ -41,6 +41,16 @@ describe('isCenteredContinuation', () => {
     );
   });
   it('nespojí podmínky, samostatné věty ani nevycentrované řádky', () => {
+    for (const [upper, lower] of [
+      ['Vlak začal brzdit, díky čemuž za', '20 s rovnoměrného zpomalování zastavil.'],
+      ['2 tablety denně každý všední den', '(pondělí–pátek). O víkendu léky neužívá.'],
+      ['poseká stálou rovnoměrnou rychlostí', '25 % z 80hektarového pole za každých'],
+    ] as const)
+      expect(isCenteredContinuation(line(upper), line(lower))).toBe(true);
+    expect(isCenteredContinuation(line('platí pro'), line('3 > x'))).toBe(false);
+    expect(isCenteredContinuation(line('platí pro'), line('(1) první tvrzení neplatí'))).toBe(
+      false,
+    );
     expect(isCenteredContinuation(line('a > 0'), line('b < 0'))).toBe(false);
     expect(isCenteredContinuation(line('xy > 0'), line('xy < 1'))).toBe(false);
     expect(isCenteredContinuation(line('První věta.'), line('postupně dál'))).toBe(false);

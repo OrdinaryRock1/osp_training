@@ -1,4 +1,5 @@
 import type { Finding } from './checks';
+import type { GlyphRun } from './glyphWeight';
 import type { CropRef, Manifest } from './manifest';
 import {
   compareImages,
@@ -13,7 +14,7 @@ import {
 } from './pixels';
 import type { PopplerDoc, PPage, PWord } from './poppler';
 import { checkRedraw, type DrawFn } from './redrawCheck';
-import { stripWs } from './source';
+import { canon, stripWs } from './source';
 import type { TopBox } from './sourceFormat';
 
 /**
@@ -51,6 +52,23 @@ export function cropChars(page: PPage, crop: { region: TopBox } | TopBox): strin
       .map((w) => w.text)
       .join(''),
   );
+}
+
+/** Slova ve výřezu jako úseky v souřadnicích PDF (y nahoru) pro měření síly tahů. */
+export function glyphRunsIn(
+  page: PPage,
+  region: { x0: number; y0: number; x1: number; y1: number },
+): GlyphRun[] {
+  const box = toTop(page, region);
+  return page.words
+    .filter((w) => contains(box, centerOf(w)))
+    .map((w) => ({
+      str: canon(w.text),
+      x: w.x0,
+      w: w.x1 - w.x0,
+      y0: page.height - w.y1,
+      y1: page.height - w.y0,
+    }));
 }
 
 export interface CropContext {

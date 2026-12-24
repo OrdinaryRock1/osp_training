@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -456,6 +456,75 @@ describe('publikace', () => {
     await expect(
       publishContent({ workRoot, publicDir, testId: ID, allowSynthetic: true }),
     ).rejects.toThrow(/už je publikován/);
+  });
+
+  describe('výměna publikovaného obsahu (--replace)', () => {
+    const publish = (replace = true) =>
+      publishContent({ workRoot, publicDir, testId: ID, allowSynthetic: true, replace });
+    /** Všechny soubory v public/ jako text → base64 (otisk stavu). */
+    const publicState = async () => {
+      const out: Record<string, string> = {};
+      const entries = await readdir(publicDir, { recursive: true, withFileTypes: true });
+      for (const e of entries)
+        if (e.isFile()) {
+          const file = join(e.parentPath, e.name);
+          out[file] = (await readFile(file)).toString('base64');
+        }
+      return out;
+    };
+    async function changedVersion() {
+      const { paths } = await runToReports();
+      await confirmContent(paths, ALL);
+      const old = await publish(false);
+      const image = join(paths.questionsDir, 'section-1-q1.png');
+      await writeFile(image, Buffer.concat([PNG_BYTES, Buffer.from('nova verze')]));
+      const meta = await readJson(paths.meta);
+      await writeFile(paths.meta, JSON.stringify({ ...meta, timeLimits: { 'section-1': 600 } }));
+      return { paths, old, image };
+    }
+
+    it('vymění obrázky i metadata a nenechá po sobě pracovní soubory', async () => {
+      const { old, image } = await changedVersion();
+      const next = await publish();
+      expect(next.contentVersion).not.toBe(old.contentVersion);
+      expect(next.sections[0]?.timeLimitSeconds).toBe(600);
+      const published = join(publicDir, 'tests', ID, 'questions', 'section-1-q1.png');
+      expect(await readFile(published)).toEqual(await readFile(image));
+      expect((await validateContent(publicDir, { allowSynthetic: true })).ok).toBe(true);
+      expect(await readdir(join(workRoot, '.publish'))).toEqual([]);
+    });
+
+    it('chyba při přípravě nové verze nechá původní beze změny', async () => {
+      const { image } = await changedVersion();
+      const before = await publicState();
+      await writeFile(image, 'není PNG');
+      await expect(publish()).rejects.toThrow(/není PNG/);
+      expect(await publicState()).toEqual(before);
+    });
+
+    it('chyba až po výměně vrátí původní verzi', async () => {
+      await changedVersion();
+      await writeFile(join(publicDir, 'leak.pdf'), 'x');
+      const before = await publicState();
+      await expect(publish()).rejects.toThrow(/leak\.pdf/);
+      expect(await publicState()).toEqual(before);
+    });
+
+    it('přerušenou výměnu dokončí: záloha se nejdřív vrátí', async () => {
+      await changedVersion();
+      await mkdir(join(workRoot, '.publish'), { recursive: true });
+      await rename(join(publicDir, 'tests', ID), join(workRoot, '.publish', `${ID}.old`));
+      await expect(publish(false)).rejects.toThrow(/už je publikován/);
+      expect(existsSync(join(publicDir, 'tests', ID, 'test.json'))).toBe(true);
+    });
+
+    it('test s publikovaným klíčem odmítne vyměnit', async () => {
+      await changedVersion();
+      await writeFile(join(publicDir, 'tests', ID, 'answer-key.json'), '{}');
+      const before = await publicState();
+      await expect(publish()).rejects.toThrow(/answer-key\.json/);
+      expect(await publicState()).toEqual(before);
+    });
   });
 
   it('bez allowSynthetic se syntetický test do produkce nedostane a změny se vrátí zpět', async () => {

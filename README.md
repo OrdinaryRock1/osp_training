@@ -2,7 +2,7 @@
 
 Soukromá klientská aplikace pro procvičování oficiálních SCIO OSP testů. Aplikace je navržena jako statický web bez backendu, přihlášení a cloudových služeb. Uživatelské pokusy a nastavení se ukládají lokálně v IndexedDB.
 
-> Stav: **Fáze 1** a **2a** jsou hotové, importní nástroj pro skutečná SCIO PDF (**Fáze 2b**) zpracovává všech 9 testů. Obsah testů není v gitu; lokálně jsou publikované květnové testy 2025 A a 2026 A. Testovací engine (Fáze 3) zatím není hotový, vyhodnocení a statistiky přijdou později podle `docs/TASKS.md`.
+> Stav: **Fáze 1** a **2a** jsou hotové, importní nástroj pro skutečná SCIO PDF (**Fáze 2b**) zpracovává všech 9 testů. Obsah testů není v gitu; lokálně jsou publikované květnové testy 2025 A a 2026 A. Testovací engine (**Fáze 3**) je hotový; vyhodnocení a statistiky přijdou později podle `docs/TASKS.md`, po odevzdání se ukáže jen počet zodpovězených otázek.
 
 ## Dokumentace
 
@@ -57,7 +57,7 @@ Importní nástroj je lokální vývojářská utilita a spouští se příkazem
 1. Ulož zdrojové PDF (správné odpovědi tučně) jako `tools/work/<test-id>/source.pdf` a vytvoř `meta.json` (viz `docs/examples/meta.example.json`) pouze z ověřených údajů. Co není doloženo, vynech: limit oddílu bez uvedení znamená „neověřen“.
 2. `extract` → `reconstruct` → `render` → `reports`. Vznikne čistá reprezentace (`ir.json`) bez jakéhokoli zvýraznění, kandidátní klíč (`answer-key.draft.json`, odděleně), jednotně vykreslené obrázky a **kontrola obsahu** s šablonou potvrzení. Sestava klíče se záměrně nevytváří: má vlastní příkaz `key-reports` (krok 5). Výpis ani `warnings.json` neobsahují nic o klíči.
 3. **Kontrola obsahu** (`review/content-review.html`, bez klíče). Upřímně: tato sestava ověřuje jen to, že **vykreslený obraz odpovídá rekonstruovanému textu** (chyby vykreslení). Neověřuje věrnost extrakce vůči zdrojovému PDF. Ke kontrole proti zdroji je nutné otevřít původní PDF, ve kterém jsou správné odpovědi tučně, a takové porovnání tedy **prozradí klíč**. Bezpečné porovnání (maskování tučného písma) přibude ve Fázi 2b. Až si obsah zkontroluješ způsobem, který ti vyhovuje, zkopíruj `review/content-confirmations.template.json` do `content-confirmations.json` a u každé otázky změň `TODO` na `confirmed`.
-4. `publish-content`: po potvrzení všech otázek zapíše `public/tests/<id>/test.json` a obrázky a přidá test do katalogu. Klíč se zatím nepublikuje.
+4. `publish-content`: po potvrzení všech otázek zapíše `public/tests/<id>/test.json` a obrázky a přidá test do katalogu. Klíč se zatím nepublikuje. Už publikovaný test vymění jen s přepínačem `--replace`: nová verze se nejdřív celá připraví a ověří mimo `public/`, při jakékoli chybě zůstane původní.
 5. **Kontrola klíče**: příkaz `key-reports` vytvoří `review/key-review.html`, který **prozrazuje odpovědi**, proto ho spouštěj až po absolvování testu: kandidát je jen návrh z tučného písma. Zkopíruj `review/key-confirmations.template.json` do `key-confirmations.json` a u každé otázky zvol `confirmed` (odpověď shodná s kandidátem) nebo `corrected` (a doplň `answer`). Nejisté otázky (`uncertain`) lze jen opravit.
 6. `publish-key`: teprve po potvrzení **všech** otázek vznikne `answer-key.json` se stavem `verified` a `test.json` se doplní o odkaz. Bez potvrzení zůstává klíč neověřený a aplikace jej nepoužije.
 7. Případná vysvětlení ulož do `explanations.json` (viz `docs/examples/`) a ověř `npm run validate:content`. Zkontroluj všechny otázky v aplikaci.
@@ -109,7 +109,9 @@ Ve vývojovém režimu je navíc dostupná stránka `#/dev/komponenty` (galerie 
 
 - **Routing:** `HashRouter` (`#/katalog`, …). Funguje na statickém hostingu v kořeni i v podadresáři bez serverových rewrite pravidel.
 - **Verze nástrojů:** Vite 8, React 19, Tailwind CSS 4, Vitest 5, ESLint 9 (`eslint-plugin-jsx-a11y` zatím nepodporuje ESLint 10) a TypeScript 6 (`typescript-eslint` zatím nepodporuje TypeScript 7).
-- **Téma:** světlý režim je výchozí. Volba (světlý / tmavý / systémový) se dočasně ukládá do `localStorage` (klíč `scio-osp-practice:theme`). Ve Fázi 3 se přesune do IndexedDB store `settings`. Inline skript v `index.html` nastaví téma před vykreslením, aby nic neproblikávalo.
+- **Řešení testu:** v detailu testu jde spustit celý test, jeden oddíl s limitem nebo procvičování oddílu bez limitu. Klávesy: `A`–`H` vybere nebo zruší možnost, `←`/`→` přechází mezi úlohami, `M` označí k návratu. Pokusy jsou jen v tomto prohlížeči. Pokus jde otevřít jen v jedné záložce (Web Locks), proto aplikace potřebuje HTTPS nebo `localhost`.
+- **Interní náhled:** neověřený test nejde spustit. Ve vývojovém režimu ho ukáže `#/dev/nahled/<test-id>`, bez časomíry a ukládání; v produkčním buildu tato stránka není.
+- **Téma:** světlý režim je výchozí. Volba (světlý / tmavý / systémový) se ukládá do IndexedDB store `settings` a zrcadlí do `localStorage` (klíč `scio-osp-practice:theme`). Inline skript v `index.html` nastaví téma před vykreslením, aby nic neproblikávalo.
 - **Design tokeny:** CSS proměnné v `src/styles/index.css`. Kontrast dvojic text/pozadí v obou režimech hlídá test `src/styles/contrast.test.ts` (WCAG AA).
 - **Písmo:** systémový font stack, žádné externí fonty ani trackery.
 - **Validace dat:** Zod schémata v `src/domain` (přísná, odmítají neznámé klíče a neznámé `schemaVersion`) sdílí aplikace, validátor obsahu i importní nástroj.

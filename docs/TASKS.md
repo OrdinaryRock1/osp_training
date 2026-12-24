@@ -75,7 +75,7 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] Matematika, grafy, tabulky a sdílené kontexty: automatické výřezy (`crops.ts`, `inkgrid.ts`), sloučené kontexty a kontrola výřezů proti vykreslení z Poppleru; viz poslední běh `scio:verify`.
 - [x] Ověřit rozpoznání tučného písma na skutečném PDF: značka je tučný font u textu možnosti, u matematických/grafických možností rámeček; falešně tučné písmo ani barevný text nenalezeny (všechny texty render mode 0).
 - [x] Rekonstruovat každou otázku a možnosti do čisté reprezentace a vykreslit čisté PNG bez zvýraznění odpovědi: hotovo pro všech 9 PDF (594 obrázků); kontrola `leak-style` a ostatní kontroly `scio:verify` neprozrazují klíč.
-- [x] Kontrola obsahu a publikace **obsahu bez klíče** pro dva testy: květen 2026 A (`osp-2026-05-kveten-a`) a květen 2025 A (`osp-2025-05-kveten-a`). Uživatel potvrdil všech 66 otázek obou testů; před potvrzením se ověřilo, že obrázky ve `tools/work/<id>/questions` jsou podle SHA-256 shodné s archivy `kveten-2026-A.zip` a `kveten-2025-A.zip`. Publikovaná verze v `public/` je z doby před zvětšením výřezů a je bez časových limitů; nová verze čeká na potvrzení (viz níže), bodování není doloženo (`null`). Obsah je v `public/tests/osp-*` (v `.gitignore`); `public/tests/catalog.json` se z něj generuje a v gitu není.
+- [x] Kontrola obsahu a publikace **obsahu bez klíče** pro dva testy: květen 2026 A (`osp-2026-05-kveten-a`) a květen 2025 A (`osp-2025-05-kveten-a`). Uživatel potvrdil všech 66 otázek obou testů; před potvrzením se ověřilo, že obrázky ve `tools/work/<id>/questions` jsou podle SHA-256 shodné s archivy `kveten-2026-A.zip` a `kveten-2025-A.zip`. Od 24. 12. 2026 je publikovaná verze se zvětšenými výřezy a časovými limity (viz níže), bodování není doloženo (`null`). Obsah je v `public/tests/osp-*` (v `.gitignore`); `public/tests/catalog.json` se z něj generuje a v gitu není.
 - [ ] Kontrola klíče nad skutečnými testy (bez ní se klíč nepublikuje; aplikace ukazuje „Klíč odpovědí není k dispozici“).
 - [x] Most `npm run scio:bridge -- docs/<soubor>.pdf` (`tools/importer/scio/bridge.ts`): `clean.json` + automatické výřezy → `tools/work/<id>/{ir.json, meta.json, questions/*.png, render/}`; `meta.verified` vždy `false`. Hotové pro všech 9 PDF.
 - [x] Obecné opravy parseru (rozsah instrukcí, podtržení po znacích, kurzíva, nadpisy vlevo/vpravo, počet skupin možností = 69 u všech PDF) s regresními testy; viz `docs/PDF_ANALYSIS.md`.
@@ -93,8 +93,9 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] Metadata květen 2026 A a květen 2025 A doložena z titulní strany PDF (OSP, varianta A, období, 66 úloh, verbální oddíl 1–33, analytický 34–66).
 - [x] Časové limity doloženy (verbální 2100 s, analytický 3000 s; <https://www.scioexams.com/obecne-studijni-predpoklady>) a zapsány do `meta.json` všech 9 testů; most je zapisuje sám.
 - [ ] Doložit bodování (zatím `null`; aplikace ukazuje „Bodování není definováno“) a ověřit metadata zbylých 7 testů – nevymýšlet.
-- [ ] Duben 2026 A č. 57 a duben 2026 B č. 56 (nepublikováno): v jedné možnosti je znak výrazně tučnější než v ostatních, kontrola tučného písma ho nezachytila. Před potvrzením obsahu přeslikovat všechny možnosti těchto otázek a doplnit kontrolu tloušťky tahů mezi možnostmi.
-- [ ] Po zvětšení výřezů znovu potvrdit obsah květnových testů (`kveten-2025-A-v2.zip`, `kveten-2026-A-v2.zip`) a teprve potom je znovu publikovat; do té doby mají `meta.verified: false`.
+- [x] Duben 2026 A č. 57 a duben 2026 B č. 56 (nepublikováno): znak byl v jedné možnosti výrazně silnější. Ve zdroji tučný není; zesílil ho hinting kvůli o něco většímu písmu. Všechny možnosti se teď kreslí znovu jednotným písmem a `scio:verify` má kontrolu `glyph-weight`.
+- [x] Věta rozdělená do dvou odstavců (leden 2025 č. 44, duben 2025 A č. 44, březen 2026 B č. 42) a dvojitý spojovník na konci řádku (leden 2025 č. 22).
+- [x] Obsah květnových testů po zvětšení výřezů potvrzen uživatelem 24. 12. 2026 (`kveten-2025-A-v2.zip`, `kveten-2026-A-v2.zip`, shoda SHA-256) a publikován znovu s limity 2100 a 3000 s (`publish-content --replace`).
 - [x] Počet a označení možností analyzováno: A–D (63 otázek), A–D a E–H u úloh 7–9; A–E se nevyskytuje. Návrh modelu 1–2 skupin čeká na schválení (`docs/PDF_ANALYSIS.md`).
 - [ ] Doplnit do kontrolní sestavy porovnání se zdrojovou stránkou PDF **bez prozrazení klíče** (původní stránka má správné možnosti tučně; navrženo maskování tučného písma nebo porovnání jen textu). Dnes sestava obsahu ukazuje čistý obraz vedle extrahovaného textu.
 - [x] Falešně tučné písmo: nenalezeno v žádném z 9 PDF (kontrola render mode a fontů).
@@ -108,20 +109,20 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 ## Fáze 3 — Testovací engine
 
 ### Úkoly
-- [ ] Interní vývojářský náhled neověřených testů (`metadata.verified: false`) musí být jasně odlišený od běžného testování; v běžném režimu se neověřený test nespustí.
-- [ ] Implementovat IndexedDB repository (`attempts`, `responses`, `settings`) s explicitními migracemi, validací při čtení a atomickými transakcemi (přesunuto z Fáze 5, schváleno 21. 12. 2026).
-- [ ] Implementovat ukládání pokusů, odpovědí a nastavení; přesunout volbu tématu z `localStorage` do `settings` (zrcadlo v `localStorage` pro inline skript v `index.html`).
-- [ ] Implementovat vytvoření pokusu pro celý test a vybraný oddíl.
-- [ ] Implementovat zobrazení screenshotu otázky a výběr A–E.
-- [ ] Implementovat navigaci vpřed/vzad a přímý výběr otázky.
-- [ ] Implementovat navigační arch a vizuální stavy otázky.
-- [ ] Implementovat označení otázky k návratu.
-- [ ] Implementovat časovač s absolutním `deadlineAt`.
-- [ ] Implementovat automatické odevzdání po vypršení času.
-- [ ] Implementovat potvrzení ručního odevzdání.
-- [ ] Implementovat obnovení rozpracovaného pokusu.
-- [ ] Ošetřit selhání ukládání a souběžné otevření více tabů.
-- [ ] Implementovat režim bez limitu.
+- [x] Interní vývojářský náhled neověřených testů (`metadata.verified: false`) musí být jasně odlišený od běžného testování; v běžném režimu se neověřený test nespustí.
+- [x] Implementovat IndexedDB repository (`attempts`, `responses`, `settings`) s explicitními migracemi, validací při čtení a atomickými transakcemi (přesunuto z Fáze 5, schváleno 21. 12. 2026).
+- [x] Implementovat ukládání pokusů, odpovědí a nastavení; přesunout volbu tématu z `localStorage` do `settings` (zrcadlo v `localStorage` pro inline skript v `index.html`).
+- [x] Implementovat vytvoření pokusu pro celý test a vybraný oddíl. Oddíly celého testu mají vlastní termíny a druhý se spouští ručně.
+- [x] Implementovat zobrazení screenshotu otázky a výběr podle skupin možností (A–D, u otázek 7–9 A–D a E–H).
+- [x] Implementovat navigaci vpřed/vzad a přímý výběr otázky.
+- [x] Implementovat navigační arch a vizuální stavy otázky.
+- [x] Implementovat označení otázky k návratu.
+- [x] Implementovat časovač s absolutním `deadlineAt`.
+- [x] Implementovat automatické odevzdání po vypršení času.
+- [x] Implementovat potvrzení ručního odevzdání.
+- [x] Implementovat obnovení rozpracovaného pokusu.
+- [x] Ošetřit selhání ukládání a souběžné otevření více tabů.
+- [x] Implementovat režim bez limitu (procvičování jednoho oddílu).
 
 ### Akceptační kritéria
 - Odpovědi se neztratí při přechodu mezi otázkami ani po obnovení stránky ani po restartu prohlížeče.
@@ -190,7 +191,7 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 
 ### Zbylé z Fáze 1
 
-- [ ] **Fáze 3:** přesunout volbu tématu z `localStorage` do IndexedDB store `settings`. IndexedDB je asynchronní, takže inline skript v `index.html` ji před vykreslením nepřečte. Zachovat zrcadlo hodnoty v `localStorage` pro tento skript a udržovat obě místa synchronní.
+- [x] **Fáze 3:** přesunout volbu tématu z `localStorage` do IndexedDB store `settings`. IndexedDB je asynchronní, takže inline skript v `index.html` ji před vykreslením nepřečte. Zachovat zrcadlo hodnoty v `localStorage` pro tento skript a udržovat obě místa synchronní.
 - [ ] Rozdělit `tsconfig` na část pro aplikaci (bez typů `node` a `vitest/globals`) a část pro konfigurační soubory a testy. Dnes projdou typy `node` i v prohlížečovém kódu.
 - [ ] Po podpoře v pluginech přejít na ESLint 10 (`eslint-plugin-jsx-a11y`) a TypeScript 7 (`typescript-eslint`). Dnes: ESLint 9.39 (vydání již neudržované) a TypeScript 6.0.
 - [ ] **Fáze 6:** převést ruční ověřování v prohlížeči na Playwright E2E v repozitáři: přepínání tématu a režim „Systém“, nasazení do podadresáře, klávesnice, focus trap dialogu, absence externích požadavků. Dosud běželo jen z jednorázového skriptu mimo projekt.
