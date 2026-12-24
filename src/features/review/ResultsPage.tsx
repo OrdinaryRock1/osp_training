@@ -1,49 +1,21 @@
 import { PageContainer } from '../../components/layout/PageContainer';
-import { DevBadge, EmptyState, Panel, Tabs } from '../../components/ui';
+import { Panel } from '../../components/ui';
+import type { Attempt } from '../../domain/attempt';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { AttemptsPanel } from '../exam/AttemptsPanel';
+
+const finished = (a: Attempt) => a.status === 'submitted' || a.status === 'auto_submitted';
 
 export function ResultsPage() {
   usePageTitle('Výsledky');
   return (
     <PageContainer title="Výsledky">
-      <p>
-        <DevBadge />
-      </p>
-      <Panel>
-        <Tabs
-          label="Sekce výsledků"
-          items={[
-            {
-              id: 'prehled',
-              label: 'Přehled',
-              content: (
-                <EmptyState
-                  title="Zatím žádný odevzdaný pokus"
-                  description="Vyhodnocení se zobrazí jen tehdy, pokud je k dispozici ověřený klíč odpovědí."
-                />
-              ),
-            },
-            {
-              id: 'rozbor',
-              label: 'Rozbor otázek',
-              content: (
-                <EmptyState
-                  title="Rozbor není k dispozici"
-                  description="Rozbor vyžaduje odevzdaný pokus (Fáze 3) a vyhodnocení (Fáze 4)."
-                />
-              ),
-            },
-            {
-              id: 'historie',
-              label: 'Historie',
-              content: (
-                <EmptyState
-                  title="Historie je prázdná"
-                  description="Pokusy se budou ukládat lokálně v IndexedDB."
-                />
-              ),
-            },
-          ]}
+      <Panel title="Dokončené pokusy">
+        <p className="mb-3 text-sm text-muted">Klíč odpovědí není k dispozici.</p>
+        <AttemptsPanel
+          filter={finished}
+          empty="Zatím žádný odevzdaný pokus"
+          description="Odevzdané pokusy se ukládají jen v tomto prohlížeči."
         />
       </Panel>
     </PageContainer>

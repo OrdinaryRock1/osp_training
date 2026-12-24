@@ -1,8 +1,11 @@
-import { Outlet } from 'react-router-dom';
+import { Link, Outlet, useMatch } from 'react-router-dom';
+import { cn } from '../../lib/cn';
 import { MainNav } from './MainNav';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 export function AppLayout() {
+  // Spodní lišta by na mobilu zakrývala odpovědi rozpracovaného pokusu.
+  const inAttempt = useMatch('/pokus/:attemptId') !== null;
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -13,23 +16,51 @@ export function AppLayout() {
       </a>
 
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+        <div
+          className={cn(
+            'mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 sm:px-6',
+            inAttempt ? 'py-2 md:py-4' : 'py-4',
+          )}
+        >
           <div>
-            <p className="text-2xl font-bold tracking-tight sm:text-3xl">OSP trénink</p>
-            <p className="text-xs text-muted">Soukromé procvičování · vývojová verze</p>
+            <p
+              className={cn(
+                'font-bold tracking-tight sm:text-3xl',
+                inAttempt ? 'text-base' : 'text-2xl',
+              )}
+            >
+              OSP trénink
+            </p>
+            <p className={cn('text-xs text-muted', inAttempt && 'max-md:hidden')}>
+              Soukromé procvičování · vývojová verze
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <MainNav variant="top" />
-            <ThemeSwitcher />
+            {inAttempt && (
+              <Link
+                to="/test"
+                className="text-sm font-semibold text-accent-text underline md:hidden"
+              >
+                Opustit obrazovku
+              </Link>
+            )}
+            <div className={cn(inAttempt && 'max-md:hidden')}>
+              <ThemeSwitcher />
+            </div>
           </div>
         </div>
       </header>
 
-      <main id="obsah" tabIndex={-1} className="flex-1 pb-20 outline-none md:pb-0">
+      <main
+        id="obsah"
+        tabIndex={-1}
+        className={cn('flex-1 outline-none', !inAttempt && 'pb-20 md:pb-0')}
+      >
         <Outlet />
       </main>
 
-      <MainNav variant="bottom" />
+      {!inAttempt && <MainNav variant="bottom" />}
     </div>
   );
 }

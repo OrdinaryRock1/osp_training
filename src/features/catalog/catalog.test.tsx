@@ -125,11 +125,16 @@ describe('detail testu', () => {
     expect(await screen.findByText(/30 min/)).toBeInTheDocument();
   });
 
-  it('tlačítka spuštění jsou zatím neaktivní', async () => {
+  it('bez ověřeného limitu jde jen procvičovat', async () => {
     renderAt('/katalog/a', async () => [item('a')]);
     await screen.findByRole('heading', { level: 1, name: 'Test a' });
     expect(screen.getByRole('button', { name: 'Spustit celý test' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Spustit oddíl Syntetický oddíl A' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Spustit oddíl: Syntetický oddíl A' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Procvičovat bez limitu: Syntetický oddíl A' }),
+    ).toBeEnabled();
   });
 
   it('test s neověřenými metadaty se zobrazí jako „Připravuje se“ a vysvětlí proč', async () => {
@@ -150,6 +155,8 @@ describe('detail testu', () => {
     renderAt('/katalog/u', async () => [upcoming]);
     await screen.findByRole('heading', { level: 1, name: 'Test u' });
     expect(screen.getByRole('button', { name: 'Spustit celý test' })).toBeDisabled();
+    for (const button of screen.getAllByRole('button', { name: /^(Spustit|Procvičovat)/ }))
+      expect(button).toBeDisabled();
     expect(
       screen.getByText('Metadata testu nejsou ověřená, proto zatím nelze spustit.'),
     ).toBeInTheDocument();

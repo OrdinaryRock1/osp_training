@@ -43,8 +43,9 @@ export function Dialog({ open, onClose, title, children, actions }: DialogProps)
         <h2 id={titleId} className="mb-3 text-lg font-bold tracking-tight">
           {title}
         </h2>
-        <div className="text-sm text-muted">{children}</div>
-        {actions && <div className="mt-5 flex flex-wrap justify-end gap-2">{actions}</div>}
+        {/* Obsah zavřeného dialogu do stránky nepatří. */}
+        <div className="text-sm text-muted">{open && children}</div>
+        {open && actions && <div className="mt-5 flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
     </dialog>
   );

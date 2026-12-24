@@ -7,6 +7,11 @@ export function formatTimeLimit(seconds: number | null): string {
   return minutes === 0 ? `${rest} s` : `${minutes} min ${rest} s`;
 }
 
+/** Zbývající čas jako `mm:ss` (minuty bez převodu na hodiny). */
+export function formatClock(seconds: number): string {
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 export function pluralQuestions(count: number): string {
   if (count === 1) return '1 otázka';
   if (count >= 2 && count <= 4) return `${count} otázky`;

@@ -5,6 +5,7 @@ import { Button, ErrorState } from '../components/ui';
 import { CatalogPage } from '../features/catalog/CatalogPage';
 import { TestDetailPage } from '../features/catalog/TestDetailPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { AttemptPage } from '../features/exam/AttemptPage';
 import { TestPage } from '../features/exam/TestPage';
 import { ResultsPage } from '../features/review/ResultsPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
@@ -40,6 +41,12 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
           Component: (await import('../features/dev/ComponentGallery')).ComponentGallery,
         }),
       },
+      {
+        path: 'dev/nahled/:testId',
+        lazy: async () => ({
+          Component: (await import('../features/dev/PreviewPage')).PreviewPage,
+        }),
+      },
     ]
   : [];
 
@@ -53,6 +60,7 @@ export const routes: RouteObject[] = [
       { path: 'katalog', element: <CatalogPage /> },
       { path: 'katalog/:testId', element: <TestDetailPage /> },
       { path: 'test', element: <TestPage /> },
+      { path: 'pokus/:attemptId', element: <AttemptPage /> },
       { path: 'vysledky', element: <ResultsPage /> },
       { path: 'nastaveni', element: <SettingsPage /> },
       ...devRoutes,

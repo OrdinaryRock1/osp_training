@@ -67,18 +67,16 @@ describe('obsah placeholderů', () => {
     expect(screen.queryByText(/^0\s*%?$/)).not.toBeInTheDocument();
   });
 
-  it('stránka Test je označená jako vývojová a nezobrazuje vymyšlený čas', async () => {
+  it('stránka Test bez pokusů nabídne katalog a nezobrazuje vymyšlený čas', async () => {
     renderAt('/test');
-    await screen.findByRole('heading', { level: 1, name: 'Testovací prostředí' });
-    expect(screen.getByText('Vývojový placeholder')).toBeInTheDocument();
-    expect(screen.getByRole('timer')).toHaveTextContent('--:--');
+    expect(await screen.findByText('Žádný rozpracovaný pokus')).toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
   });
 
-  it('Výsledky: záložky jsou ovladatelné a nic nevyhodnocují', async () => {
+  it('Výsledky bez pokusů nic nevyhodnocují', async () => {
     renderAt('/vysledky');
     expect(await screen.findByText('Zatím žádný odevzdaný pokus')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'Historie' }));
-    expect(screen.getByText('Historie je prázdná')).toBeInTheDocument();
+    expect(screen.getByText('Klíč odpovědí není k dispozici.')).toBeInTheDocument();
   });
 });
 

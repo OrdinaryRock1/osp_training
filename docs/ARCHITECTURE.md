@@ -233,38 +233,50 @@ Fáze 2a staví a testuje mechaniku pipeline na syntetickém PDF vytvořeném lo
 
 ### Stavy pokusu
 
-Doporučené stavy:
-- `in_progress` — pokus probíhá;
-- `submitted` — uživatel jej odevzdal;
-- `auto_submitted` — odevzdán po vypršení limitu;
-- `abandoned` — uživatel jej výslovně ukončil bez výsledku, pokud bude tato možnost implementována.
+- `in_progress` — pokus probíhá (běží oddíl, nebo je pauza mezi oddíly);
+- `submitted` — uživatel jej odevzdal ukončením posledního oddílu;
+- `auto_submitted` — poslednímu oddílu vypršel limit;
+- `abandoned` — uživatel jej zahodil.
 
 Dokončený pokus se nesmí znovu otevřít pro úpravy. Pro opakování se vytvoří nový pokus. Prohlížení po odevzdání je read-only.
 
 ### Časovač
 
-Při vytvoření časovaného pokusu vypočítat a uložit `startedAt` a `deadlineAt` (epoch milliseconds). Zbývající čas se vždy odvodí jako `max(0, deadlineAt - now)`. Interval v UI slouží pouze k překreslování displeje; není zdrojem pravdy.
+Každý oddíl má vlastní `startedAt` a absolutní `deadlineAt` (epoch ms), které vzniknou při jeho spuštění. Zbývající čas je vždy `max(0, deadlineAt - now)`; interval v UI jen překresluje displej. Termín se kontroluje v intervalu a při návratu na záložku, probuzení a načtení stránky.
 
-Při obnovení stránky:
-1. načíst pokus;
-2. pokud je `in_progress` a `deadlineAt` již uplynul, provést idempotentní automatické odevzdání;
-3. jinak zobrazit vypočtený zbývající čas.
+Pravidla oddílů (rozhodnutí uživatele, 24. 12. 2026):
+- oddíly mají pevné pořadí a každý vlastní limit;
+- další oddíl se spustí až po potvrzení uživatele, pauza není omezená a přežije restart;
+- oddíl lze ukončit dřív, čas se nepřevádí a vrátit se nelze;
+- po termínu se oddíl jednou automaticky uzavře k času termínu, i po obnovení stránky; další se sám nespustí.
 
-Pokud test obsahuje oddílové limity a přechody mezi oddíly, musí být pravidla výslovně definována v metadatech/konfiguraci. Nepředpokládat, že čas lze přenášet mezi oddíly.
+Čas se bere ze systémových hodin zařízení. Jejich ruční posunutí zbývající čas změní; aplikace bez serveru to spolehlivě nepozná.
+
+### Relace pokusu
+
+`ExamSession` (`src/services/examSession.ts`) je třída bez Reactu: jedna fronta zápisů (ukončení oddílu nepředběhne odpověď), stav ukládání, opakování po chybě a kontrola termínu. Hodiny, databáze a zámky dostává zvenku (`ServicesContext`). Pokus drží zámek Web Locks; druhá záložka čeká a po uvolnění ho sama převezme. Bez Web Locks (stránka mimo HTTPS a localhost) se pokus neotevře.
 
 ### Odpovědi a navigace
 
-Odpověď je jedna z `A | B | C | D | E | null`. Uložení změny musí být asynchronní a odolné vůči rychlému přepínání otázek. Zobrazit indikaci ukládání/chyby, pokud zápis selže.
+Odpověď se ukládá po skupinách možností (`answers[groupId]`, viz `docs/DATABASE.md`). Výběr se ukáže hned, stav „uloženo“ až po dokončení transakce. Když zápis selže, odpověď zůstane na obrazovce jako neuložená a zápis se opakuje.
 
 Označení k návratu je samostatný boolean. Stav otázky v navigačním archu se odvozuje z odpovědi a příznaku označení; nemá se ukládat jako redundantní textový status.
 
+### Obrazovky
+
+- `/katalog/:testId` spouští pokusy, `/pokus/:attemptId` je řešení, pauza i závěr, `/test` ukazuje rozpracované a `/vysledky` dokončené pokusy. Závěr ukazuje jen počet zodpovězených; `answer-key.json` se nikdy nenačítá.
+- `QuestionView` (úloha, odpovědi, přehled) nezná čas ani úložiště. Používá ho pokus i vývojový náhled `/dev/nahled/:testId`, který nic neukládá; `verify:dist` hlídá, že náhled není v produkčním buildu.
+- Seznamy ukazují prošlý pokus jako uzavřený, ale nezapisují. Uzavření zapíše až otevření pokusu pod zámkem, vždy k času termínu.
+- Když se `contentVersion` testu od zahájení změní, pokus nejde řešit; odpovědi zůstanou uložené a pokus jde zahodit.
+
 ### Režimy
 
-- `full_test`: všechny oddíly v definovaném pořadí;
-- `section`: jeden vybraný oddíl;
-- `random_practice`: náhodný výběr z dostupného okruhu;
-- `wrong_answers`: pouze dříve chybné otázky s ověřeným vyhodnocením;
-- `untimed_practice`: procvičování bez časového limitu.
+- `full_test`: všechny oddíly v definovaném pořadí, každý se svým limitem;
+- `section`: jeden vybraný oddíl s limitem;
+- `untimed_practice`: jeden vybraný oddíl bez limitu;
+- `random_practice` a `wrong_answers`: zatím neimplementováno (Fáze 5).
+
+Časované režimy vyžadují ověřený limit (`timeLimitSeconds` není `null`). Test s `metadata.verified: false` nelze spustit v žádném režimu.
 
 U náhodného výběru uložit skutečně vybraný seznam ID otázek do pokusu, aby šlo pokus obnovit a auditovat. Počet náhodně vybraných otázek je uživatelská volba nebo konfigurovaná hodnota; nesmí být vydáván za oficiální parametr testu.
 

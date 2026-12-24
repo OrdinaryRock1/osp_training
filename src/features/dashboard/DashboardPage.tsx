@@ -3,8 +3,8 @@ import { DevBadge, EmptyState, Panel } from '../../components/ui';
 import { usePageTitle } from '../../hooks/usePageTitle';
 
 const STATS = [
-  { label: 'Dostupné testy', hint: 'Katalog se načítá od Fáze 2.' },
-  { label: 'Dokončené pokusy', hint: 'Pokusy se ukládají od Fáze 3.' },
+  { label: 'Dostupné testy', hint: 'Testy jsou na stránce Katalog.' },
+  { label: 'Dokončené pokusy', hint: 'Přehled pokusů je na stránce Výsledky.' },
   { label: 'Průměrná úspěšnost', hint: 'Jen z pokusů s ověřeným klíčem.' },
 ] as const;
 

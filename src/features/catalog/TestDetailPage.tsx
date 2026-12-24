@@ -10,12 +10,13 @@ import {
   type ValidCatalogItem,
 } from '../../domain/catalogItem';
 import { countQuestions } from '../../domain/testDefinition';
+import { useAttempts } from '../../hooks/useAttempts';
 import { useCatalog } from '../../hooks/useCatalog';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { formatTimeLimit, pluralQuestions } from '../../lib/format';
+import { AttemptItems } from '../exam/AttemptItems';
+import { StartButton } from '../exam/StartButton';
 import { SyntheticBadge, itemStatusBadge, keyStatusText } from './CatalogStatus';
-
-const START_HINT = 'Spouštění testů bude dostupné ve Fázi 3 (testovací engine).';
 
 function ImageCheck({ item }: { item: ValidCatalogItem }) {
   const [state, setState] = useState<
@@ -65,6 +66,11 @@ function ImageCheck({ item }: { item: ValidCatalogItem }) {
 export function TestDetailPage() {
   const { testId = '' } = useParams();
   const { state, reload } = useCatalog();
+  const { state: stored, reload: reloadAttempts } = useAttempts();
+  const attempts =
+    stored.status === 'ready'
+      ? stored.attempts.filter((a) => a.testId === testId && a.status === 'in_progress')
+      : [];
   const item = state.status === 'ready' ? state.items.find((i) => i.id === testId) : undefined;
   usePageTitle(item && isValid(item) ? item.test.title : 'Detail testu');
 
@@ -169,24 +175,51 @@ export function TestDetailPage() {
                     {formatTimeLimit(section.timeLimitSeconds)}
                   </p>
                 </div>
-                <Button
-                  disabled
-                  title={startable ? START_HINT : notStartableHint}
-                  aria-label={`Spustit oddíl ${section.title}`}
-                >
-                  Spustit oddíl
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <StartButton
+                    test={test}
+                    mode="section"
+                    section={section}
+                    attempts={attempts}
+                    label="Spustit oddíl"
+                  />
+                  <StartButton
+                    test={test}
+                    mode="untimed_practice"
+                    section={section}
+                    attempts={attempts}
+                    label="Procvičovat bez limitu"
+                  />
+                </div>
               </li>
             ))}
           </ol>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button variant="primary" disabled title={START_HINT}>
-            Spustit celý test
-          </Button>
-          <p className="text-sm text-muted">{startable ? START_HINT : notStartableHint}</p>
+          <StartButton
+            test={test}
+            mode="full_test"
+            attempts={attempts}
+            label="Spustit celý test"
+            variant="primary"
+          />
+          {!startable && <p className="text-sm text-muted">{notStartableHint}</p>}
+          {import.meta.env.DEV && !test.metadata.verified && countQuestions(test) > 0 && (
+            <Link
+              to={`/dev/nahled/${test.id}`}
+              className="text-sm font-semibold text-accent-text underline"
+            >
+              Interní náhled neověřeného testu (jen vývoj)
+            </Link>
+          )}
         </div>
       </Panel>
+
+      {attempts.length > 0 && (
+        <Panel title="Rozpracované pokusy" headingLevel={2}>
+          <AttemptItems attempts={attempts} onChange={reloadAttempts} />
+        </Panel>
+      )}
 
       <ImageCheck item={item} />
     </PageContainer>

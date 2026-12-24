@@ -18,6 +18,8 @@ for (const file of await readdir(assets)) {
   const text = await readFile(join(assets, file), 'utf8');
   if (/__dev-fixtures__|dev-fixtures/.test(text))
     errors.push(`assets/${file}: obsahuje odkaz na dev-fixtures.`);
+  if (/dev-only-preview|dev\/nahled/.test(text))
+    errors.push(`assets/${file}: obsahuje interní náhled neověřených testů.`);
 }
 
 if (errors.length) {

@@ -1,5 +1,6 @@
+import { resolveWithin } from './contentPath';
 import type { TestDefinition } from './testDefinition';
-import { countQuestions } from './testDefinition';
+import { countQuestions, flattenQuestions } from './testDefinition';
 
 /**
  * Výsledek načtení jednoho záznamu katalogu.
@@ -25,6 +26,12 @@ export type CatalogItem =
     };
 
 export type ValidCatalogItem = Extract<CatalogItem, { test: TestDefinition }>;
+
+/** URL obrázku otázky uvnitř adresáře testu; `null`, když otázka v testu není. */
+export function questionImageUrl(item: ValidCatalogItem, questionId: string): string | null {
+  const found = flattenQuestions(item.test).find((f) => f.question.id === questionId);
+  return found ? (resolveWithin(new URL(item.baseUrl), found.question.image)?.href ?? null) : null;
+}
 
 export function isValid(item: CatalogItem): item is ValidCatalogItem {
   return item.status !== 'invalid';
