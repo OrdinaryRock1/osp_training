@@ -9,3 +9,11 @@ coverage
 tools/work/
 *.pdf
 *.draft.json
+
+# Publikovaný obsah testů z importního nástroje: není v gitu. Katalog se z něj generuje
+# (`npm run catalog`, běží sám před dev, test a build), proto také není v gitu.
+public/tests/osp-*
+public/tests/catalog.json
+
+# Balíčky obrázků ke kontrole
+*.zip

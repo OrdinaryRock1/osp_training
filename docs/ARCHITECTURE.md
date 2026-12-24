@@ -85,7 +85,7 @@ Doménové funkce musí být deterministické a jednotkově testovatelné.
 
 Katalog musí být rozšiřitelný bez zásahu do logiky. Kontrakt:
 
-- `public/tests/catalog.json` obsahuje seznam definic testů. Produkční katalog může mít prázdný seznam; aplikace pak zobrazí prázdný stav.
+- `public/tests/catalog.json` obsahuje seznam definic testů. Generuje se z adresářů `public/tests/*/test.json` (`npm run catalog`, automaticky před dev, test a build) a není v gitu. Seznam může být prázdný (čistý klon); aplikace pak zobrazí prázdný stav.
 - Veškerý obsah se načítá za běhu přes `fetch` relativně k `BASE_URL`; nic z `public/` se nikdy neimportuje do bundlu.
 - **Kořen obsahu (content root)** je nadřazený adresář adresáře s `catalog.json`. V produkci je to kořen aplikace. Cesta `definition` v katalogu se resolvuje vůči kořeni obsahu, nikoli vůči `catalog.json`, a musí mít tvar `./tests/<id>/test.json`, kde `<id>` je `id` záznamu.
 - Obrázky a ostatní soubory testu se resolvují vůči URL jeho `test.json` a musí zůstat uvnitř adresáře testu. Cesta se kontroluje dvakrát: textově (bez `..`, absolutních cest, schémat, zpětných lomítek a procent) a po resolvování přes `new URL()` (výsledek musí začínat URL adresáře testu).

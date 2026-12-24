@@ -32,7 +32,7 @@ Zdrojové PDF obsahuje otázky i řešení v jednom dokumentu; správné možnos
 ```text
 public/
   tests/
-    catalog.json                 # seznam testů (produkčně zatím prázdný)
+    catalog.json                 # seznam testů; generovaný z <test-id>/test.json, není v gitu
     <test-id>/
       test.json                  # metadata a čisté otázky (bez klíče)
       questions/
@@ -84,7 +84,8 @@ Požadavky: Node.js 22.12+ (požadavek Vitest 5; testováno na Node 24) a npm. P
 
 ```bash
 npm install
-npm run dev              # vývojový server (http://localhost:5173), produkční (prázdný) katalog
+npm run catalog          # vygeneruje public/tests/catalog.json (běží sám před dev, test a build)
+npm run dev              # vývojový server (http://localhost:5173), lokální produkční katalog
 npm run dev:fixtures     # totéž se SYNTETICKÝMI daty z dev-fixtures/ (jen vývoj)
 npm run test             # unit a integrační testy (Vitest)
 npm run lint             # ESLint (včetně jsx-a11y)

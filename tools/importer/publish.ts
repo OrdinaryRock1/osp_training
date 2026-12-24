@@ -7,13 +7,13 @@ import {
   parseKeyConfirmations,
   unconfirmedContent,
 } from '../../src/domain/answerKey';
-import { parseCatalog, definitionPathFor, type Catalog } from '../../src/domain/catalog';
 import {
   flattenQuestions,
   parseTestDefinition,
   type TestDefinition,
 } from '../../src/domain/testDefinition';
 import { computeContentVersion, sha256 } from '../content/contentVersion';
+import { generateCatalog } from '../content/generateCatalog';
 import { validateContent } from '../content/validateContent';
 import { cleanDocumentSchema, metaSchema } from './ir';
 import { readJsonFile } from './pipeline';
@@ -85,14 +85,6 @@ async function readParsed<T>(
     return null;
   }
   return result.data;
-}
-
-async function readCatalog(path: string): Promise<{ catalog: Catalog; raw: string | null }> {
-  if (!(await exists(path))) return { catalog: { schemaVersion: 1, tests: [] }, raw: null };
-  const raw = await readFile(path, 'utf8');
-  const parsed = parseCatalog(JSON.parse(raw));
-  if (!parsed.ok) throw new PublishError(parsed.errors.map((e) => `catalog.json: ${e}`));
-  return { catalog: parsed.data, raw };
 }
 
 /**
@@ -217,12 +209,6 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
       `Test „${testId}“ už je publikován (${targetDir}). Pro opětovnou publikaci jej nejdřív ručně odstraňte.`,
     ]);
   }
-  const catalogPath = join(testsDir, 'catalog.json');
-  const { catalog, raw: catalogBackup } = await readCatalog(catalogPath);
-  if (catalog.tests.some((t) => t.id === testId)) {
-    throw new PublishError([`Test „${testId}“ už je v katalogu.`]);
-  }
-
   try {
     await mkdir(join(targetDir, 'questions'), { recursive: true });
     for (const question of ir.questions) {
@@ -236,8 +222,7 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
       `${JSON.stringify(serializeTest(parsed.data), null, 2)}\n`,
       'utf8',
     );
-    catalog.tests.push({ id: testId, definition: definitionPathFor(testId) });
-    await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8');
+    await generateCatalog(publicDir);
 
     const report = await validateContent(publicDir, { allowSynthetic: options.allowSynthetic });
     if (!report.ok) {
@@ -247,8 +232,7 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
     }
   } catch (error) {
     await rm(targetDir, { recursive: true, force: true });
-    if (catalogBackup === null) await rm(catalogPath, { force: true });
-    else await writeFile(catalogPath, catalogBackup, 'utf8');
+    await generateCatalog(publicDir);
     throw error;
   }
   return parsed.data;

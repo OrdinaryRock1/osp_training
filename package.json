@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "catalog": "tsx tools/generate-catalog.ts",
     "dev": "vite",
     "build": "npm run validate:content && tsc --noEmit && vite build && npm run verify:dist",
     "preview": "vite preview",
@@ -20,7 +21,12 @@
     "verify:dist": "tsx tools/verify-dist.ts",
     "scio": "tsx tools/importer/scio/cli.ts",
     "scio:bridge": "tsx tools/importer/scio/bridgeCli.ts",
-    "scio:verify": "tsx tools/importer/scio/verifyCli.ts"
+    "scio:verify": "tsx tools/importer/scio/verifyCli.ts",
+    "predev": "npm run catalog",
+    "prebuild": "npm run catalog",
+    "pretest": "npm run catalog",
+    "pretest:watch": "npm run catalog",
+    "prevalidate:content": "npm run catalog"
   },
   "dependencies": {
     "react": "^19.3.1",
