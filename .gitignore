@@ -17,3 +17,11 @@ public/tests/catalog.json
 
 # Balíčky obrázků ke kontrole
 *.zip
+
+# Otisky nezávisle přečteného klíče (z tak malého počtu možností by šel klíč dopočítat)
+klic-otisky.json
+# Klíč a jeho potvrzení nepatří do gitu ani mimo tools/work a public/tests/osp-*;
+# výjimkou jsou jen syntetická data v dev-fixtures a ukázky v docs/examples.
+answer-key.json
+key-confirmations.json
+!dev-fixtures/tests/synthetic-*/answer-key.json

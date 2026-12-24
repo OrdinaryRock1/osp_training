@@ -180,7 +180,8 @@ export function buildClean(
 
 // ---------- draft klíče (SPOILER) ----------
 
-export type DraftNote = 'no-mark' | 'multiple-marks' | 'mixed-bold' | 'group-structure-uncertain';
+export type DraftNote =
+  'no-mark' | 'multiple-marks' | 'mixed-bold' | 'frame-unclear' | 'group-structure-uncertain';
 
 export const scioDraftSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -217,6 +218,7 @@ const NOTE_TEXT: Record<DraftNote, string> = {
   'no-mark': 'Ve skupině není žádná označená možnost.',
   'multiple-marks': 'Ve skupině je označeno více možností.',
   'mixed-bold': 'Některá možnost je jen částečně tučná.',
+  'frame-unclear': 'Rámeček neuzavírá právě jednu možnost.',
   'group-structure-uncertain': 'Skupiny možností se nepodařilo spolehlivě rozpoznat.',
 };
 
@@ -243,6 +245,7 @@ export function buildDraft(
       let note: DraftNote | null = null;
       if (!structureOk) note = 'group-structure-uncertain';
       else if (mixed) note = 'mixed-bold';
+      else if (g.some((o) => o.frameUnclear)) note = 'frame-unclear';
       else if (marks.length === 0) note = 'no-mark';
       else if (marks.length > 1) note = 'multiple-marks';
       const candidate = note === null ? marks[0]!.label : null;

@@ -16,7 +16,7 @@ V `docs/` je **9 PDF** (ne jedno): leden 2025, duben 2025 A, květen 2025 A/B, b
 ## Označení správné odpovědi
 
 - Tučné písmo u textu možnosti (font `…-BoldMT`; návěští „(A)“ je tučné vždy, nepočítá se).
-- U matematických a grafických možností **rámeček** kolem možnosti (2–4 na test).
+- U matematických a grafických možností **rámeček** kolem možnosti (2–4 na test). Možnost o víc řádcích může mít rámeček na každém řádku; navazující rámečky různé šířky se spojí do jednoho označení (`frameMarks` ve `structure.ts`). Návěští smí ležet vně rámečku. Rámeček jen kolem části možnosti nebo přes víc možností nechá odpověď nejistou. Zlomkové čáry, tabulky v zadání a pruhy s čísly otázek označení nejsou.
 - Tučné slovo a podtržení v zadání jsou **význam**, ne značka, a v čistém obsahu zůstávají.
 - Žádné falešně tučné písmo ani barevný text nenalezeny. Žádná skupina nemá více než jednu značku.
 

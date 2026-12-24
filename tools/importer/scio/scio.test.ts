@@ -234,6 +234,93 @@ describe('rozbor stránky (syntetické rozvržení)', () => {
   });
 });
 
+describe('označení odpovědi rámečkem (syntetické výrazy na dvou řádcích)', () => {
+  /** Možnost i má návěští na y = 640 − 40·i a dva řádky výrazu: na účaří a 14 bodů pod ním. */
+  const rowY = (i: number) => 640 - 40 * i;
+  const layout = (extra: FilledShape[], bold: number | null = null): LayoutDocument => {
+    const doc = syntheticLayout();
+    const page = doc.pages[0]!;
+    page.runs = page.runs.filter((r) => r.y > 680 || r.y < 100);
+    ['A', 'B', 'C', 'D'].forEach((label, i) => {
+      page.runs.push(
+        run(`(${label})`, 31.2, rowY(i), { bold: true }),
+        run('x = 1 + 2', 52, rowY(i), { bold: bold === i }),
+        run('y = 3', 52, rowY(i) - 14, { bold: bold === i }),
+      );
+    });
+    page.fills.push(...extra);
+    return doc;
+  };
+  const group = (extra: FilledShape[], bold: number | null = null) =>
+    buildDraft(
+      analyzeStructure(layout(extra, bold)),
+      { fileName: 'syntetic.pdf', sha256: 'x' },
+      'synthetic-test',
+      new Date('2026-01-01'),
+    ).questions[0]!.groups[0]!;
+  const upper = (i: number, x1 = 102) => frame(48, rowY(i) - 3, x1, rowY(i) + 11);
+  const lower = (i: number, x1 = 82) => frame(48, rowY(i) - 17.5, x1, rowY(i) - 3.5);
+  const fraction = (i: number) => fill(52, rowY(i) - 2, 80, rowY(i) - 1.5);
+
+  it('jeden rámeček přes celou šířku sloupce', () => {
+    const g = group(frame(25.3, rowY(1) - 18, 290.8, rowY(1) + 11));
+    expect(g).toMatchObject({ state: 'candidate', candidate: 'B' });
+    expect(g.marks).toEqual([{ label: 'B', signals: ['frame'] }]);
+  });
+
+  it('těsný rámeček kolem výrazu, návěští je vně', () => {
+    expect(group(frame(48, rowY(2) - 18, 102, rowY(2) + 11)).candidate).toBe('C');
+  });
+
+  it('dva navazující rámečky různé šířky jsou jedno označení', () => {
+    for (const i of [0, 3]) {
+      const g = group([...upper(i), ...lower(i)]);
+      expect(g).toMatchObject({ state: 'candidate', candidate: 'ABCD'[i] });
+      expect(g.marks).toHaveLength(1);
+    }
+    // Širší může být i dolní řádek.
+    expect(group([...upper(1, 101), ...lower(1, 140)]).candidate).toBe('B');
+  });
+
+  it('společná hrana nakreslená jen jednou (v šířce širšího rámečku)', () => {
+    const y = rowY(1);
+    const shared = [
+      fill(48, y + 10.5, 102, y + 11), // horní hrana
+      fill(48, y - 3.5, 102, y - 3), // společná hrana
+      fill(48, y - 18, 82, y - 17.5), // dolní hrana
+      fill(48, y - 18, 48.5, y + 11), // levá hrana přes oba řádky
+      fill(101.5, y - 3.5, 102, y + 11),
+      fill(81.5, y - 18, 82, y - 3),
+    ];
+    expect(group(shared).candidate).toBe('B');
+  });
+
+  it('zlomková čára ani pruh s číslem otázky označení nejsou', () => {
+    const none = group([0, 1, 2, 3].map(fraction));
+    expect(none).toMatchObject({ state: 'uncertain', candidate: null, marks: [] });
+    // Zlomky u ostatních možností označení nezmění.
+    const g = group([...[0, 1, 2, 3].map(fraction), ...upper(2), ...lower(2)]);
+    expect(g.candidate).toBe('C');
+  });
+
+  it('tabulka v zadání označení není', () => {
+    expect(group([...frame(40, 662, 90, 678), ...frame(90, 662, 140, 678)]).marks).toEqual([]);
+  });
+
+  it('rámeček jen kolem části možnosti nebo přes víc možností = nejisté', () => {
+    const note = 'Rámeček neuzavírá právě jednu možnost.';
+    const partial = { state: 'uncertain', candidate: null, note };
+    expect(group(upper(1))).toMatchObject(partial); // druhý řádek zůstal vně
+    expect(group(frame(48, rowY(1) - 18, 75, rowY(1) + 11))).toMatchObject(partial); // uříznutý řádek
+    expect(group(frame(25.3, rowY(2) - 18, 290.8, rowY(1) + 11))).toMatchObject(partial);
+    // Nejasný rámeček zneplatní i jinak jednoznačné tučné písmo.
+    expect(group(upper(1), 3)).toMatchObject(partial);
+    // Dvě označené možnosti.
+    const two = group([...upper(0), ...lower(0), ...upper(2), ...lower(2)]);
+    expect(two).toMatchObject({ state: 'uncertain', candidate: null });
+  });
+});
+
 describe('oddělení čisté části od klíče (ochrana proti úniku)', () => {
   it('čistý výstup a HTML jsou shodné pro různé označení odpovědi', () => {
     const a = pipeline({ bold: [0] });

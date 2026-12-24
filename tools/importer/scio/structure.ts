@@ -83,6 +83,8 @@ export interface OptionSignal {
   bold: BoldState;
   /** Obsahuje rámeček kolem právě této možnosti. */
   framed: boolean;
+  /** Rámeček zasahuje možnost, ale neuzavírá právě ji (jen část řádků nebo víc možností). */
+  frameUnclear: boolean;
 }
 
 export interface CleanOption {
@@ -488,6 +490,102 @@ export function findFrames(rules: Rule[]): Box[] {
   return unique;
 }
 
+/**
+ * Uzavřené rámečky pro označení odpovědi. Na rozdíl od `findFrames` smí být vodorovná hrana širší
+ * než rámeček a svislá delší: navazující rámečky různé šířky mohou mít společnou hranu nakreslenou
+ * jen jednou. Slouží jen k označení odpovědi; masky výřezů se dál řídí `findFrames`.
+ */
+export function findMarkFrames(rules: Rule[]): Box[] {
+  const hs = rules.filter((r) => r.orientation === 'h');
+  const vs = rules.filter((r) => r.orientation === 'v');
+  const frames = findFrames(rules);
+  for (const left of vs)
+    for (const right of vs) {
+      if (right.at - left.at < 4) continue;
+      const y1 = Math.min(left.to, right.to);
+      const y0 = Math.max(left.from, right.from);
+      if (y1 - y0 < 8) continue;
+      const edge = (y: number) =>
+        hs.some(
+          (h) => Math.abs(h.at - y) <= 2.5 && h.from <= left.at + 2.5 && h.to >= right.at - 2.5,
+        );
+      if (edge(y0) && edge(y1)) frames.push({ x0: left.at, x1: right.at, y0, y1 });
+    }
+  return frames;
+}
+
+/** Spojí rámečky, které na sebe svisle navazují (nebo se překrývají) a vodorovně se kryjí. */
+export function joinFrames(frames: Box[]): Box[][] {
+  const groups: Box[][] = [];
+  for (const f of frames) {
+    const touching = groups.filter((g) =>
+      g.some(
+        (b) =>
+          Math.min(b.y1, f.y1) - Math.max(b.y0, f.y0) >= -2.5 &&
+          Math.min(b.x1, f.x1) - Math.max(b.x0, f.x0) > 2,
+      ),
+    );
+    for (const g of touching) groups.splice(groups.indexOf(g), 1);
+    groups.push([...touching.flat(), f]);
+  }
+  return groups;
+}
+
+/**
+ * Které možnosti uzavírá rámeček odpovědi. Spojené rámečky patří možnosti, když ve svislém rozsahu
+ * leží účaří právě jednoho návěští a všechen text na těch řádcích je uvnitř. Návěští samo smí být
+ * vně (těsný rámeček kolem výrazu). Rámeček jen přes část možnosti nebo přes víc možností je
+ * `unclear`: odpověď pak zůstane nejistá. Obdélník mimo řádky možností je tabulka, ne označení.
+ */
+export function frameMarks(
+  frames: Box[],
+  labels: Array<TextRun | null>,
+  runs: TextRun[],
+  images: Box[],
+): { marked: Set<number>; unclear: Set<number> } {
+  const marked = new Set<number>();
+  const unclear = new Set<number>();
+  const labelRuns = new Set(labels);
+  const content = runs.filter((r) => /\S/.test(r.str) && !labelRuns.has(r));
+  for (const group of joinFrames(frames)) {
+    const y0 = Math.min(...group.map((f) => f.y0));
+    const y1 = Math.max(...group.map((f) => f.y1));
+    const x1 = Math.max(...group.map((f) => f.x1));
+    const hit = labels.flatMap((l, i) =>
+      l && l.y + 1 > y0 && l.y + 1 < y1 && l.x < x1 ? [i] : [],
+    );
+    if (hit.length === 0 || (hit.length > 1 && hit.length === labels.length)) continue;
+    if (hit.length > 1) {
+      hit.forEach((i) => unclear.add(i));
+      continue;
+    }
+    const label = labels[hit[0]!]!;
+    const within = (x: number, y: number) => group.some((f) => inside(f, x, y, 2));
+    const isIn = (r: TextRun) =>
+      [r.x + 1, r.x + Math.max(1, r.w - 1)].every((x) => within(x, r.y + 0.3 * r.size));
+    const rows = content.filter((r) => {
+      const y = r.y + 0.3 * r.size;
+      return y > y0 && y < y1 && r.x > label.x;
+    });
+    const filled =
+      within(label.x + 1, label.y + 1) ||
+      rows.some(isIn) ||
+      images.some((b) => within((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+    if (!filled) continue;
+    // Řádek těsně pod rámečkem bez vlastního návěští je nezarámované pokračování téže možnosti.
+    const rest = content.some(
+      (r) =>
+        r.x > label.x &&
+        r.y < y0 &&
+        y0 - (r.y + 0.75 * r.size) < 0.25 * r.size &&
+        !labels.some((l) => l && Math.abs(l.y - r.y) < 0.5 * l.size) &&
+        labels.every((l) => !l || l.y > y0 || r.y - l.y > 0.8 * r.size),
+    );
+    (rows.every(isIn) && !rest ? marked : unclear).add(hit[0]!);
+  }
+  return { marked, unclear };
+}
+
 export function framedAreaRules(rules: Rule[], frames: Box[]): Set<Rule> {
   const used = new Set<Rule>();
   for (const rule of rules) {
@@ -761,9 +859,9 @@ function parseQuestion(input: QuestionInput, contextIds: string[]): ParsedQuesti
   const runs = runsIn(page.runs, area, 3);
   const lines = buildLines(runs);
 
-  const frames = pageFrames.filter(
-    (f) => f.x0 >= area.x0 - 8 && f.x1 <= area.x1 + 8 && f.y0 >= area.y0 - 3 && f.y1 <= area.y1 + 3,
-  );
+  const inArea = (f: Box) =>
+    f.x0 >= area.x0 - 8 && f.x1 <= area.x1 + 8 && f.y0 >= area.y0 - 3 && f.y1 <= area.y1 + 3;
+  const frames = pageFrames.filter(inArea);
   const ownRules = framedAreaRules(pageRules, frames);
   const graphics = graphicsIn(page, area, ownRules);
   if (graphics.images > 0) reasons.add('has-image');
@@ -795,18 +893,23 @@ function parseQuestion(input: QuestionInput, contextIds: string[]): ParsedQuesti
   if (stemLines.length === 0) reasons.add('stem-empty');
   if (hasVaryingIndent(stemLines)) reasons.add('indentation');
 
-  // Rámečky: ohraničení právě jedné možnosti = signál; ostatní = tabulka.
+  // Označení odpovědi rámečkem (i z víc navazujících rámečků).
+  const marks = frameMarks(
+    findMarkFrames(pageRules).filter(inArea),
+    options.map((o) => o.labelRun),
+    runs,
+    page.images.filter((b) => inside(area, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)),
+  );
+  // Rámeček kolem jiného počtu návěští než jednoho se pro převod obsahu bere jako tabulka.
   const labelPoints = options.map((o) =>
     o.labelRun ? { x: o.labelRun.x + 1, y: o.labelRun.y + 1 } : null,
   );
-  const framedIndex = new Set<number>();
   let tableLike = false;
   for (const f of frames) {
     const containing = labelPoints
       .map((p, i) => (p && inside(f, p.x, p.y) ? i : -1))
       .filter((i) => i >= 0);
-    if (containing.length === 1) framedIndex.add(containing[0]!);
-    else tableLike = true;
+    if (containing.length !== 1) tableLike = true;
   }
   const looseVertical = pageRules.filter(
     (r) =>
@@ -928,7 +1031,8 @@ function parseQuestion(input: QuestionInput, contextIds: string[]): ParsedQuesti
       g.map((o): OptionSignal => ({
         label: o.label,
         bold: o.bold,
-        framed: framedIndex.has(options.indexOf(o)),
+        framed: marks.marked.has(options.indexOf(o)),
+        frameUnclear: marks.unclear.has(options.indexOf(o)),
       })),
     ),
   };
