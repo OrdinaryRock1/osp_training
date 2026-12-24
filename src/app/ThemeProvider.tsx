@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { SETTINGS_SCHEMA_VERSION } from '../data/db/repository';
 import {
+  THEME_STORAGE_KEY,
   applyTheme,
+  isThemePreference,
   readStoredTheme,
+  readThemeMirror,
   resolveTheme,
   storeTheme,
   type ThemePreference,
 } from '../lib/theme';
+import { useServices } from './services-context';
 import { ThemeContext } from './theme-context';
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -15,6 +20,7 @@ function systemPrefersDark(): boolean {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const { repository, now } = useServices();
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readStoredTheme());
   const [prefersDark, setPrefersDark] = useState<boolean>(systemPrefersDark);
 
@@ -32,14 +38,77 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyTheme(resolved);
   }, [resolved]);
 
-  const setPreference = useCallback((next: ThemePreference) => {
-    setPreferenceState(next);
-    storeTheme(next);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Uživatel už téma změnil: pozdější načtení z databáze ho nesmí přepsat. */
+  const chosen = useRef(false);
+  const save = useCallback(
+    (theme: ThemePreference) =>
+      repository
+        .saveSettings({
+          key: 'app',
+          schemaVersion: SETTINGS_SCHEMA_VERSION,
+          theme,
+          updatedAt: now(),
+        })
+        .then(
+          () => setSaveError(null),
+          (error: unknown) => {
+            console.error('Nastavení se nepodařilo uložit.', error);
+            setSaveError(
+              'Volbu vzhledu se nepodařilo uložit do databáze. Platí jen v této záložce.',
+            );
+          },
+        ),
+    [repository, now],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    repository.loadSettings().then(
+      (settings) => {
+        if (cancelled || chosen.current) return;
+        if (settings) {
+          setPreferenceState(settings.theme);
+          storeTheme(settings.theme);
+          return;
+        }
+        // Jednorázový přesun volby z doby, kdy byla jen v localStorage. Výchozí hodnota se nezapisuje.
+        const mirror = readThemeMirror();
+        if (mirror) void save(mirror);
+      },
+      (error: unknown) => {
+        console.error('Nastavení se nepodařilo načíst.', error);
+        if (!cancelled) setSaveError('Uložené nastavení se nepodařilo načíst z databáze.');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [repository, save]);
+
+  // Změna v jiné záložce přijde přes zrcadlo.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY && isThemePreference(event.newValue))
+        setPreferenceState(event.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
+  const setPreference = useCallback(
+    (next: ThemePreference) => {
+      chosen.current = true;
+      setPreferenceState(next);
+      storeTheme(next);
+      void save(next);
+    },
+    [save],
+  );
+
   const value = useMemo(
-    () => ({ preference, resolved, setPreference }),
-    [preference, resolved, setPreference],
+    () => ({ preference, resolved, setPreference, saveError }),
+    [preference, resolved, setPreference, saveError],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

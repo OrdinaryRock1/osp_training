@@ -30,7 +30,23 @@ export function applyTheme(resolved: ResolvedTheme, root: HTMLElement = document
   root.classList.toggle('dark', resolved === 'dark');
 }
 
-// TODO(Fáze 3): přesunout do IndexedDB store `settings` (AppSettings.theme).
+/*
+ * Zdrojem pravdy je `settings` v IndexedDB. `localStorage` je jen zrcadlo pro inline skript
+ * v index.html, který musí téma znát ještě před vykreslením (IndexedDB je asynchronní).
+ */
+
+/** Uložená hodnota zrcadla, nebo `null`, když žádná platná není. */
+export function readThemeMirror(
+  storage: Pick<Storage, 'getItem'> = localStorage,
+): ThemePreference | null {
+  try {
+    const value = storage.getItem(THEME_STORAGE_KEY);
+    return isThemePreference(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readStoredTheme(storage: Pick<Storage, 'getItem'> = localStorage): ThemePreference {
   try {
     return parseThemePreference(storage.getItem(THEME_STORAGE_KEY));

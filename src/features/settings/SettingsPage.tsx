@@ -2,9 +2,11 @@ import { PageContainer } from '../../components/layout/PageContainer';
 import { ThemeSwitcher } from '../../components/layout/ThemeSwitcher';
 import { Panel } from '../../components/ui';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useTheme } from '../../hooks/useTheme';
 
 export function SettingsPage() {
   usePageTitle('Nastavení');
+  const { saveError } = useTheme();
   return (
     <PageContainer title="Nastavení">
       <Panel title="Vzhled">
@@ -12,11 +14,16 @@ export function SettingsPage() {
           Výchozí je světlý režim. Volba „Systém“ následuje nastavení operačního systému.
         </p>
         <ThemeSwitcher />
+        {saveError && (
+          <p role="alert" className="mt-3 text-sm font-semibold text-danger">
+            {saveError}
+          </p>
+        )}
       </Panel>
       <Panel title="Lokální data">
         <p className="text-sm text-muted">
-          Export a import zálohy, vymazání historie a výchozí režim procvičování budou dostupné po
-          zavedení lokálního ukládání (Fáze 3 a 5). Žádná data se neodesílají mimo prohlížeč.
+          Pokusy, odpovědi a nastavení se ukládají jen v tomto prohlížeči (IndexedDB). Žádná data se
+          neodesílají. Export a import zálohy a vymazání historie přijdou ve Fázi 5.
         </p>
       </Panel>
     </PageContainer>

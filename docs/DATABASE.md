@@ -25,83 +25,91 @@ Statická data jsou verzována společně se zdrojovým kódem a uživatel je ne
 
 Název databáze: `scio-osp-practice`.
 
+Implementace: `src/data/db/database.ts` (otevření, migrace, transakce) a `src/data/db/repository.ts`. Migrace jsou seznam `MIGRATIONS`; verze databáze je jeho délka. Hotová migrace se nemění, jen se přidávají další. Novější databáze, zablokovaná aktualizace a nedostupné úložiště mají vlastní hlášení.
+
 Verzování schématu IndexedDB musí být explicitní. Každá změna struktury vyžaduje migrační funkci `oldVersion -> newVersion`. Migrace musí zachovat existující pokusy a být bezpečně opakovatelná v mezích IndexedDB upgrade transakcí. Při chybě migrace zobrazit uživateli srozumitelnou zprávu a neprovádět destruktivní reset.
 
 Doporučené object stores:
 
 | Store | Primární klíč | Účel | Indexy |
 |---|---|---|---|
-| `attempts` | `id` | Pokusy a jejich stav | `testId`, `status`, `startedAt`, `testId_status` |
-| `responses` | složený klíč `[attemptId, questionId]` | Odpověď na otázku a příznak k návratu | `attemptId`, `questionId` |
+| `attempts` | `id` | Pokusy a jejich stav včetně oddílů | `testId`, `status` |
+| `responses` | složený klíč `[attemptId, questionId]` | Odpovědi po skupinách a příznak k návratu | `attemptId` |
 | `settings` | `key` | Nastavení aplikace | žádné |
 
-Při ukládání odpovědi lze použít samostatný store nebo mapu odpovědí uvnitř pokusu. Doporučen je samostatný `responses`, aby autosave jedné odpovědi nemusel zapisovat celý pokus. Všechny změny stavu pokusu a jeho odpovědí, které musí být atomické, provádět v jedné transakci.
+Odpovědi mají samostatný store, takže autosave jedné odpovědi nezapisuje celý pokus. Zápis se hlásí jako uložený až po dokončení transakce (`complete`). Všechny změny stavu pokusu a jeho odpovědí, které musí být atomické, provádět v jedné transakci.
 
 ## 3. Typy záznamů
 
-Následující rozhraní jsou logický návrh. Implementace je může rozšířit, ale nesmí změnit význam polí.
+Schémata (Zod) a čisté přechody jsou v `src/domain/attempt.ts`; každý záznam se jimi validuje při čtení i zápisu.
 
 ### Attempt
 
 ```ts
- type AttemptStatus =
-  | 'in_progress'
-  | 'submitted'
-  | 'auto_submitted'
-  | 'abandoned';
-
-type PracticeMode =
-  | 'full_test'
-  | 'section'
-  | 'random_practice'
-  | 'wrong_answers'
-  | 'untimed_practice';
+type AttemptMode = 'full_test' | 'section' | 'untimed_practice';
 
 interface Attempt {
+  schemaVersion: 1;
   id: string;
-  schemaVersion: number;
   testId: string;
-  mode: PracticeMode;
-  sectionIds: string[];
-  /** Neměnný seznam otázek zahrnutých do tohoto pokusu v pořadí. */
-  questionRefs: Array<{
-    sectionId: string;
-    questionId: string;
-  }>;
-  status: AttemptStatus;
+  /** `contentVersion` testu při zahájení. */
+  testContentVersion: string;
+  testTitle: string;
+  mode: AttemptMode;
+  status: 'in_progress' | 'submitted' | 'auto_submitted' | 'abandoned';
   startedAt: number;
-  submittedAt: number | null;
-  /** null znamená bez časového limitu. */
+  finishedAt: number | null;
+  /** Neměnný snímek oddílů a otázek v pevném pořadí. */
+  sections: AttemptSection[];
+}
+
+interface AttemptSection {
+  sectionId: string;
+  title: string;
+  /** null jen u procvičování bez limitu. */
+  timeLimitSeconds: number | null;
+  status: 'pending' | 'active' | 'closed';
+  startedAt: number | null;
+  /** Absolutní termín = startedAt + limit; vznikne až při spuštění oddílu. */
   deadlineAt: number | null;
-  /** Snapshot verze definice testu pro audit kompatibility (= `contentVersion` z `test.json`). */
-  testDefinitionVersion: string | null;
-  /** Výsledek se uloží pouze pokud je možné korektní vyhodnocení. */
-  evaluationStatus: 'available' | 'not_available' | 'not_evaluated';
-  evaluationUnavailableReason: string | null;
-  result: AttemptResult | null;
+  closedAt: number | null;
+  closedBy: 'user' | 'timeout' | null;
+  questions: Array<{
+    questionId: string;
+    /** Číslo úlohy v testu (1–33, 34–66). */
+    number: number;
+    /** Samostatně vybírané skupiny; běžná otázka má jednu (`g1`). */
+    groups: Array<{ id: string; options: OptionLabel[] }>;
+  }>;
 }
 ```
 
-`questionRefs` je snapshot výběru otázek. Zajistí, že změna katalogu po zahájení pokusu nezmění jeho obsah. Při načtení starého pokusu, jehož obrázek nebo definice již nejsou dostupné, musí UI zobrazit chybu a zachovat odpovědi.
+Termín má každý oddíl zvlášť, pokus jako celek žádný nemá. Aktivní je nejvýš jeden oddíl a pořadí je pevné. Pokus bez aktivního oddílu, ve kterém ještě některý čeká, je v pauze: tento stav je uložený, takže přežije restart. Schéma odmítne termín, který neodpovídá začátku a limitu, i odevzdaný pokus s neukončeným oddílem.
+
+`sections[].questions` je snímek. Změna katalogu po zahájení pokusu nezmění jeho obsah. Má-li test mezitím jinou `contentVersion`, UI zobrazí chybu a odpovědi zachová.
+
+Režimy náhodného výběru a opakování chyb a pole pro výsledek vyhodnocení se přidají novou verzí schématu, až budou potřeba (Fáze 4 a 5).
 
 ### Response
 
 ```ts
- type AnswerOption = 'A' | 'B' | 'C' | 'D' | 'E';
+type OptionLabel = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
 
-interface Response {
+interface QuestionResponse {
   attemptId: string;
   questionId: string;
   sectionId: string;
-  selectedAnswer: AnswerOption | null;
+  /** Odpověď za každou skupinu možností; chybějící klíč = skupina bez odpovědi. */
+  answers: Record<GroupId, OptionLabel>;
   markedForReview: boolean;
+  /** Čas kliknutí; rozhoduje, zda odpověď stihla termín. */
   updatedAt: number;
-  /** Volitelné měření; null, pokud nebylo spolehlivě zaznamenáno. */
-  elapsedMs: number | null;
 }
 ```
 
-### AttemptResult
+Odpověď se ukládá po skupinách možností: úlohy 7–9 mají skupiny `g1` (A–D) a `g2` (E–H). Písmeno musí patřit do své skupiny. Stav otázky se neukládá, odvozuje se: `empty` (žádná skupina), `partial` (jen některé skupiny), `answered` (všechny). Neúplná odpověď má v přehledu i v souhrnu vlastní stav a nepočítá se jako zodpovězená.
+
+### AttemptResult (návrh pro Fázi 4, zatím neimplementováno)
 
 ```ts
 interface AttemptResult {
@@ -126,7 +134,7 @@ interface AttemptResult {
 }
 ```
 
-Tyto počty se smějí vytvořit pouze při dostupném ověřeném klíči načteném z odděleného souboru. Při chybějícím klíči je `result: null` a `evaluationStatus: 'not_available'`.
+Tyto počty se smějí vytvořit pouze při dostupném ověřeném klíči načteném z odděleného souboru. Ve Fázi 3 se klíč nenačítá a výsledek se neukládá.
 
 ### Settings
 
@@ -135,10 +143,11 @@ interface AppSettings {
   key: 'app';
   schemaVersion: number;
   theme: 'light' | 'dark' | 'system';
-  defaultPracticeMode: PracticeMode;
   updatedAt: number;
 }
 ```
+
+Zdrojem pravdy o tématu je `settings`. `localStorage` (`scio-osp-practice:theme`) je zrcadlo pro inline skript v `index.html`, který ho potřebuje před vykreslením. Dřívější volba uložená jen v `localStorage` se při prvním spuštění přesune.
 
 Výchozí hodnoty mají být definované v aplikaci, ne zapisované do databáze dříve, než uživatel nastavení změní.
 
@@ -151,13 +160,13 @@ Výchozí hodnoty mají být definované v aplikaci, ne zapisované do databáze
 
 ## 5. Životní cyklus pokusu
 
-1. Vytvořit záznam `Attempt` se stavem `in_progress`.
-2. Uložit neměnný `questionRefs` a případný `deadlineAt`.
-3. Při změně odpovědi upsertovat `Response`.
-4. Při označení otázky aktualizovat `markedForReview`.
-5. Při odevzdání v jedné transakci změnit stav a čas odevzdání.
-6. Pokud existuje ověřený klíč a bodovací pravidla, vypočítat a uložit `AttemptResult`; jinak ponechat výsledek `null` a uložit důvod nedostupnosti.
-7. Po odevzdání jsou záznamy odpovědí neměnné z pohledu testovacího UI.
+1. Vytvořit `Attempt` se snímkem oddílů; první oddíl je `active` s termínem. Běží-li už stejný pokus (test, verze, režim, oddíly), vrátí se ten.
+2. Při změně odpovědi nebo označení upsertovat `QuestionResponse`. Táž transakce ověří, že oddíl běží a kliknutí přišlo před termínem.
+3. Při ukončení oddílu v jedné transakci uložit dosud nezapsané odpovědi a oddíl uzavřít. Po termínu je `closedBy: 'timeout'` a `closedAt = deadlineAt`, i když se na to přijde později.
+4. Další oddíl spustí až uživatel; tehdy vznikne jeho termín. Nevyužitý čas se nepřevádí a do ukončeného oddílu se nelze vrátit.
+5. Uzavření posledního oddílu pokus odevzdá (`submitted`, po termínu `auto_submitted`).
+6. Rozpracovaný pokus lze zahodit (`abandoned`); záznamy zůstanou.
+7. Po odevzdání jsou odpovědi neměnné.
 
 Automatické odevzdání musí být idempotentní: opakované spuštění při více otevřených tabech nebo po obnovení stránky nesmí vytvořit dvojí výsledek ani přepsat již odevzdaný pokus.
 
@@ -189,7 +198,8 @@ Prázdné objekty a pole jsou zde pouze ilustrativní. Export musí obsahovat sk
 ## 8. Validace a ochrana dat
 
 - Validovat všechna data při čtení z IndexedDB i při importu.
-- Odmítnout neznámou major verzi schématu, neplatné odpovědi mimo A–E/null, záporné časy a nekonzistentní stavy.
+- Odmítnout neznámou major verzi schématu, odpovědi mimo možnosti své skupiny, záporné časy a nekonzistentní stavy.
+- Poškozený záznam se nemaže ani nepřepisuje: v seznamu se oznámí počet, při otevření se zobrazí chyba.
 - Omezit velikost importního souboru a počet záznamů rozumným limitem implementace; limit zdokumentovat.
 - Importovat atomicky, aby chyba nezanechala částečně přepsanou databázi.
 - Nikdy nevkládat obsah JSON do HTML jako důvěryhodný markup.

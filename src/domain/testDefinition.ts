@@ -175,6 +175,11 @@ export function parseTestDefinition(raw: unknown): ParseResult<TestDefinition> {
   return parseVersioned(testDefinitionSchema, raw, TEST_SCHEMA_VERSION, 'test.json');
 }
 
+/** Skupiny možností otázky; otázka bez `optionGroups` má jednu skupinu se všemi možnostmi. */
+export function groupsOf(question: TestQuestion): OptionGroup[] {
+  return question.optionGroups ?? [{ id: 'g1', options: question.options }];
+}
+
 export interface FlatQuestion {
   sectionId: string;
   question: TestQuestion;

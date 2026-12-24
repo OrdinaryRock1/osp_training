@@ -86,3 +86,91 @@ export function rawTestJson(): Record<string, unknown> {
     JSON.stringify({ ...t, answerKey: undefined, explanations: undefined, scoring: undefined }),
   );
 }
+
+/** Ověřený syntetický test se dvěma časovanými oddíly; otázka `tq-2` má dvě skupiny možností. */
+export function makeTimedTest(overrides: Partial<TestDefinition> = {}): TestDefinition {
+  const base = makeSyntheticTest();
+  const abcd = ['A', 'B', 'C', 'D'] as const;
+  const efgh = ['E', 'F', 'G', 'H'] as const;
+  const plain = (n: number) => ({
+    id: `tq-${n}`,
+    order: n,
+    image: `questions/tq-${n}.png`,
+    options: [...abcd],
+    topicId: null,
+  });
+  return {
+    ...base,
+    id: 'synthetic-timed',
+    metadata: { ...base.metadata, verified: true },
+    sections: [
+      {
+        id: 'verbal',
+        title: 'Syntetický verbální',
+        order: 1,
+        timeLimitSeconds: 60,
+        questions: [
+          plain(1),
+          {
+            ...plain(2),
+            options: [...abcd, ...efgh],
+            optionGroups: [
+              { id: 'g1', options: [...abcd] },
+              { id: 'g2', options: [...efgh] },
+            ],
+          },
+          plain(3),
+        ],
+      },
+      {
+        id: 'analytic',
+        title: 'Syntetický analytický',
+        order: 2,
+        timeLimitSeconds: 90,
+        questions: [plain(4), plain(5)],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+/** Náhrada Web Locks: výlučný zámek, fronta čekajících a zrušení čekání signálem. */
+export function makeLocks(): Pick<LockManager, 'request'> {
+  const held = new Set<string>();
+  const waiting: Array<{ name: string; grant: () => void }> = [];
+  const request = (
+    name: string,
+    { signal, ifAvailable }: { signal?: AbortSignal; ifAvailable?: boolean },
+    callback: (lock: { name: string } | null) => Promise<unknown>,
+  ) =>
+    new Promise((resolve, reject) => {
+      const grant = () => {
+        held.add(name);
+        void Promise.resolve()
+          .then(() => callback({ name }))
+          .then(resolve, reject)
+          .finally(() => {
+            held.delete(name);
+            const next = waiting.findIndex((w) => w.name === name);
+            if (next >= 0) waiting.splice(next, 1)[0]!.grant();
+          });
+      };
+      if (!held.has(name)) {
+        grant();
+        return;
+      }
+      if (ifAvailable) {
+        resolve(callback(null));
+        return;
+      }
+      const entry = { name, grant };
+      waiting.push(entry);
+      signal?.addEventListener('abort', () => {
+        const at = waiting.indexOf(entry);
+        if (at < 0) return;
+        waiting.splice(at, 1);
+        reject(new DOMException('zrušeno', 'AbortError'));
+      });
+    });
+  return { request } as unknown as Pick<LockManager, 'request'>;
+}
