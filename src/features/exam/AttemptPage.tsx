@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useBlocker, useParams } from 'react-router-dom';
 import { PageContainer } from '../../components/layout/PageContainer';
 import { Button, Dialog, EmptyState, ErrorState, LoadingState, Panel } from '../../components/ui';
 import {
@@ -28,6 +28,43 @@ export function AttemptPage() {
 
 function OpenAttempt({ attemptId }: { attemptId: string }) {
   const { session, snapshot } = useExamSession(attemptId);
+  return (
+    <>
+      <AttemptScreen session={session} snapshot={snapshot} />
+      <LeaveGuard session={session} snapshot={snapshot} />
+    </>
+  );
+}
+
+/**
+ * Odchod uvnitř aplikace (odkaz, tlačítko Zpět) `beforeunload` nevyvolá a neuložené odpovědi by se
+ * zavřením relace ztratily. Probíhající zápis se dokončí a odchod pokračuje sám; po chybě se ptá.
+ */
+function LeaveGuard({ session, snapshot }: { session: ExamSession; snapshot: ExamSnapshot }) {
+  const blocker = useBlocker(() => session.hasUnsaved());
+  useEffect(() => {
+    if (blocker.state === 'blocked' && snapshot.save === 'saved') blocker.proceed();
+  }, [blocker, snapshot.save]);
+  return (
+    <Dialog
+      open={blocker.state === 'blocked' && snapshot.save === 'error'}
+      onClose={() => blocker.reset?.()}
+      title="Odejít bez uložení?"
+      actions={
+        <>
+          <Button onClick={() => blocker.proceed?.()}>Odejít bez uložení</Button>
+          <Button variant="primary" onClick={() => blocker.reset?.()}>
+            Zůstat
+          </Button>
+        </>
+      }
+    >
+      Některé odpovědi se nepodařilo uložit. Když odejdete, ztratí se.
+    </Dialog>
+  );
+}
+
+function AttemptScreen({ session, snapshot }: { session: ExamSession; snapshot: ExamSnapshot }) {
   const { attempt, phase } = snapshot;
   usePageTitle(attempt?.testTitle ?? 'Pokus');
 

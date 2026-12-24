@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
@@ -37,18 +38,19 @@ const item = (patch: (t: TestDefinition) => void = () => {}): CatalogItem => {
   };
 };
 
-function open(path: string, entry = item()) {
+function open(path: string, entry = item(), strict = false) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const load = async () => [entry];
-  return render(
+  const app = (
     <ServicesContext.Provider value={{ repository, locks, now: () => clock }}>
       <ThemeProvider>
         <CatalogProvider load={load}>
           <RouterProvider router={router} />
         </CatalogProvider>
       </ThemeProvider>
-    </ServicesContext.Provider>,
+    </ServicesContext.Provider>
   );
+  return render(strict ? <StrictMode>{app}</StrictMode> : app);
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const wake = () => act(() => void window.dispatchEvent(new Event('focus')));
@@ -180,6 +182,40 @@ it('prošlý pokus je ve výsledcích, i když ho po vypršení nikdo neotevřel
   clock += 3_600_000;
   open('/vysledky');
   expect(await screen.findByRole('link', { name: 'Zobrazit' })).toBeInTheDocument();
+});
+
+it('odchod s neuloženou odpovědí se zeptá; po uložení odejde bez ptaní', async () => {
+  await seed();
+  const save = vi.spyOn(repository, 'saveResponse').mockRejectedValue(new Error('Zápis selhal.'));
+  open('/pokus/a1');
+  await screen.findByRole('timer');
+  await userEvent.click(button('Možnost D'));
+  await screen.findByRole('alert');
+  const leave = () => userEvent.click(screen.getByRole('link', { name: 'Opustit obrazovku' }));
+  await leave();
+  const dialog = await screen.findByRole('dialog', { name: 'Odejít bez uložení?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Zůstat' }));
+  expect(button('Možnost D')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  save.mockRestore();
+  await userEvent.click(button('Uložit znovu'));
+  await saved();
+  await leave();
+  expect(await screen.findByText('Rozpracované pokusy')).toBeInTheDocument();
+  const loaded = await repository.loadAttempt('a1');
+  expect([...loaded!.responses.values()][0]!.answers).toEqual({ g1: 'D' });
+});
+
+it('StrictMode (vývojový server): pokus se otevře, uloží a znovu načte', async () => {
+  await seed();
+  const first = open('/pokus/a1', item(), true);
+  await screen.findByRole('timer');
+  await userEvent.click(button('Možnost C'));
+  await saved();
+  first.unmount();
+  open('/pokus/a1', item(), true);
+  await screen.findByRole('timer');
+  expect(button('Možnost C')).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('druhá záložka pokus neotevře, dokud ho drží první', async () => {
