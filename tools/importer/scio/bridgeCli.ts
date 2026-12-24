@@ -10,7 +10,7 @@ Matematiku, grafy, tabulky a obrázky převádí automatickými výřezy ze zdro
 pravidla v crops.ts, žádné ruční přepisy ani souřadnice). Otázku, kterou nelze bezpečně převést,
 nechá bez obrázku (stav „missing“ = REVIEW) a vypíše důvod.
 Vytvoří tools/work/<test-id>/{ir.json, meta.json, questions/*.png, render/*}.
-meta.json má vždy verified:false a prázdné časové limity (nejsou doloženy).
+meta.json má vždy verified:false a limity oddílů 35 a 50 minut (scioexams.com).
 Dál pokračuje stávající importér: reports → potvrzení obsahu → publish-content.
 `;
 

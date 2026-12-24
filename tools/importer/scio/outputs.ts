@@ -366,7 +366,8 @@ const COMPOSED_CSS = `
   figure.figure img { display: block; max-width: 100%; height: auto; }
   img.crop { image-rendering: auto; }
   .option .text img.crop { display: block; }
-  .option:has(img.crop) { align-items: center; }
+  /* Víceřádkové výřezy potřebují mezi možnostmi víc místa než mezi vlastními řádky. */
+  .option:has(img.crop) { align-items: center; margin-bottom: 18px; }
   /* Proměnné a názvy v kurzívě se sází patkovým písmem jako ve zdroji (ne šikmá bezpatková). */
   i, em { font-family: 'Times New Roman', Times, serif; font-size: 1.08em; }
   math { font-size: 1.1em; }

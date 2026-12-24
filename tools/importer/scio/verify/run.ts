@@ -23,6 +23,7 @@ import {
 } from './checks';
 import { checkCrop, checkOptionSet, cropChars, toTop, type OptionImage } from './cropCheck';
 import { paragraphStartFindings } from './paragraphs';
+import { checkCropSize } from './cropSizeCheck';
 import { spaceSplitFindings } from './spaces';
 import { extractRendered, settle, snapshot, type RenderedQuestion, type RenderedText } from './dom';
 import { manifestSchema, type CropRef, type Manifest } from './manifest';
@@ -137,10 +138,8 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
   const mutated = new Set<number>();
   const cropFindings = new Map<string, Finding[]>();
   try {
-    const page = await browser.newPage({
-      deviceScaleFactor: 2,
-      viewport: { width: 800, height: 600 },
-    });
+    // Stránka pro pomocné kreslení (překreslované výrazy).
+    const drawPage = await browser.newPage();
 
     // 1) Vykreslení HTML znovu: text, formátování, výřezy a shoda PNG s novým vykreslením.
     for (const q of manifest.questions) {
@@ -157,6 +156,11 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
       const html = options.mutateHtml?.(q.id, original) ?? original;
       const wasMutated = html !== original;
       if (wasMutated) mutated.add(q.number);
+      // Každá otázka v nové stránce (stejně jako v mostu): rastr nezávisí na tom, co se vykreslilo před ní.
+      const page = await browser.newPage({
+        deviceScaleFactor: 2,
+        viewport: { width: 800, height: 600 },
+      });
       await page.setContent(html);
       await settle(page);
       const r = await extractRendered(page);
@@ -222,6 +226,7 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
         add(q.number, { check: 'options', level: 'FAIL', message: 'Otázka nemá žádné možnosti.' });
       for (const f of paragraphStartFindings(manifest, doc, q, r.paragraphs)) add(q.number, f);
       for (const f of spaceSplitFindings(manifest, doc, q, r.spaced)) add(q.number, f);
+      await page.close();
     }
 
     // 2) Výřezy: soupis proti HTML, hash, měřítko, obsah proti stránce z Poppleru.
@@ -269,13 +274,18 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
               ownContext: meta.ownContext,
               png,
               skipHash: false,
-              draw: (spec, canvas) => drawGray(page, spec, canvas, ref.scale),
+              draw: (spec, canvas) => drawGray(drawPage, spec, canvas, ref.scale),
             },
             ref,
           );
           cropFindings.set(key, list);
         }
         add(q.number, list);
+      }
+      for (const ref of expected) {
+        const shown = r.crops.find((c) => c.id === ref.id);
+        if (shown && ref.role !== 'context')
+          add(q.number, checkCropSize(ref.id, shown.shownWidth, ref.region.x1 - ref.region.x0));
       }
       // možnosti: stejné měřítko, okraje, tloušťka čar, všechny buď výřezy, nebo text
       const groups = [...new Set(r.options.map((o) => o.group))];

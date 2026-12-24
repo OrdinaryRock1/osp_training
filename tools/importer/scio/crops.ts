@@ -393,6 +393,20 @@ function cutBetween(
 
 const LABEL = /^\(([A-H])\)$/;
 
+type CenteredLine = Pick<Line, 'x0' | 'x1' | 'text'>;
+
+/**
+ * Pokračování vycentrované věty: shodný střed, horní řádek bez koncové interpunkce a dolní začíná
+ * slovem z malých písmen (ne proměnnou, takže podmínky „x > 0“ / „y < 0“ zůstávají zvlášť).
+ */
+export function isCenteredContinuation(upper: CenteredLine, lower: CenteredLine): boolean {
+  return (
+    Math.abs((upper.x0 + upper.x1) / 2 - (lower.x0 + lower.x1) / 2) <= 3 &&
+    !/[.?!:;…)”"]\s*$/u.test(upper.text.trim()) &&
+    /^\p{Ll}{2,},?\s+\p{L}{2,}/u.test(lower.text.trim())
+  );
+}
+
 /**
  * Plán otázky, kterou nelze převést jen textem: rozdělení zadání na text a výřezy a volba
  * způsobu zobrazení možností. Nikdy nic nedomýšlí; nejistota se vrací jako `problems`.
@@ -678,7 +692,9 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
     const bigGap = lastLine ? isParagraphGap(lastLine.y - l.y, pitch) : false;
     // Odrážka a „Tvrzení (n)“ začínají odstavec i bez větší mezery.
     const marker = !special[i] && PARAGRAPH_MARKER.test(l.text);
-    if (last && sameKind && !(bigGap && !special[i]) && !marker) last.lines.push(l);
+    // Řádkování se odhaduje i z řádků v tabulce; vycentrovaná věta se proto nedělí jen kvůli mezeře.
+    const wrapped = !!lastLine && isCenteredContinuation(lastLine, l);
+    if (last && sameKind && !(bigGap && !special[i] && !wrapped) && !marker) last.lines.push(l);
     else blocks.push({ lines: [l], special: special[i]! });
   });
   // Vzorec uvnitř odstavce (bez bílé mezery nad a pod) = nelze spolehlivě oddělit: celý odstavec do výřezu.

@@ -67,6 +67,16 @@ Pravidla jsou obecná (`tools/importer/scio/crops.ts`, `inkgrid.ts`), nezávisej
 - Společný graf nebo tabulka skupiny otázek je jeden kontextový výřez (`mergedInto`); tabulka rozdělená mezi sloupce nebo řádky se spojí na základě souvislého inkoustu (`InkGrid.linked`). Je-li stimul (nadpis, odstavec, tabulka) nedělitelný, je zálohou výřez celého kontextu; to je povolená, ale hrubší varianta.
 - Proměnné, které zůstanou v textu, se vykreslují patkovou kurzívou.
 
+## Velikost výřezů a vycentrované věty
+
+- Výřezy v zadání a možnostech se zobrazují tak, aby jejich písmo odpovídalo okolnímu textu (`cropSize.ts`): 18 px × 1,08 (poměr verzálek Arial/Times) / převažující velikost písma v oblasti otázky. Všechny možnosti jedné otázky mají jedno měřítko; kdyby se nejširší výřez nevešel, zmenší se celá sada a most to vypíše (v 9 PDF se to nestalo). Kontextové výřezy (instrukce, společné tabulky) se nezvětšují. `scio:verify` hlásí `crop-size`, je-li poměr mimo 1,75–2,2 px/b.
+- Vycentrovaná věta zalomená na dva řádky se nedělí jen kvůli mezeře (`isCenteredContinuation` v `crops.ts`): horní řádek bez koncové interpunkce a dolní začíná slovem z malých písmen, za nímž je další slovo. Pokračování začínající číslicí nebo závorkou zůstává rozdělené.
+- Každá otázka se vykresluje v nové stránce prohlížeče; bez toho se zmenšené výřezy lišily o 1 úroveň šedi podle toho, co se vykreslilo před nimi.
+
+## Časové limity
+
+Verbální oddíl 35 minut (2100 s), analytický 50 minut (3000 s). Zdroj: <https://www.scioexams.com/obecne-studijni-predpoklady> (staženo 24. 12. 2026). Bodování doloženo není (`scoring: null`).
+
 ## Kontrola proti zdrojovému PDF (`npm run scio:verify`)
 
 `npm run scio:verify -- docs/<soubor>.pdf` (nebo `-- docs`) po `scio:bridge` porovná to, co je skutečně v obrázcích, se zdrojem a zapíše `tools/work/<id>/review/verify-report.json` (hash PDF, soupisu, ir.json, HTML a PNG všech otázek) a `verify-report.html` (jen u FAIL/REVIEW; vlevo výřez zdroje **bez možností**, vpravo náš obrázek). Stav otázky: PASS jen když prošly všechny relevantní kontroly; nejistá nebo neprovedená kontrola je REVIEW s důvodem; jakýkoli rozdíl je FAIL.
@@ -99,7 +109,7 @@ Stav kontroly (poslední běh na všech 9 PDF): PASS 594, FAIL 0, REVIEW 0 z 594
 - Matematika, grafy, tabulky a obrázky jsou automatické výřezy ze zdrojové stránky bez rámečku odpovědi. Nelze-li výřez nebo přeslikování spolehlivě vytvořit, otázka zůstane REVIEW bez obrázku a nepřepisuje se ručně; po poslední změně žádná otázka bez obrázku nezůstává. Důvody blokace a nálezy o stylu a výřezech nikdy nejmenují písmeno možnosti (prozradilo by označení).
 - Rekonstruované otázky jsou přísně omezené: kontroly pořadí textu, odsazení a grafiky mimo rozpoznané oblasti jsou záměrně konzervativní a ruční kontrola je levnější než tichá chyba. Kontext s nespolehlivou rekonstrukcí (stimul, instrukce) znemožní rekonstrukci i otázek, které se na něj vztahují (ověřeno: 0 výjimek). Zastaralé PNG se při každém běhu mažou.
 - Heuristika `text-order` a `indentation` je konzervativní a může označit i otázky, které jsou v pořádku.
-- Bodování, časové limity a počty podle oddílů nejsou v PDF doloženy.
+- Bodování, časové limity a počty podle oddílů nejsou v PDF doloženy (limity viz „Časové limity“).
 - Interní náhled neověřených testů (Fáze 3) musí být jasně odlišen od běžného testování.
 
 

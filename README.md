@@ -2,7 +2,7 @@
 
 Soukromá klientská aplikace pro procvičování oficiálních SCIO OSP testů. Aplikace je navržena jako statický web bez backendu, přihlášení a cloudových služeb. Uživatelské pokusy a nastavení se ukládají lokálně v IndexedDB.
 
-> Stav: **Fáze 1** (základ a design) je schválena. **Fáze 2a** (katalog, datový model, importní infrastruktura a validace) je implementována a čeká na schválení. Fáze 2b (zpracování skutečných SCIO PDF) nezačala a čeká na dodání PDF. Produkční katalog je zatím **prázdný**: žádný oficiální obsah v aplikaci není. Testovací engine, vyhodnocení a statistiky přijdou v dalších fázích podle `docs/TASKS.md`.
+> Stav: **Fáze 1** a **2a** jsou hotové, importní nástroj pro skutečná SCIO PDF (**Fáze 2b**) zpracovává všech 9 testů. Obsah testů není v gitu; lokálně jsou publikované květnové testy 2025 A a 2026 A. Testovací engine (Fáze 3) zatím není hotový, vyhodnocení a statistiky přijdou později podle `docs/TASKS.md`.
 
 ## Dokumentace
 

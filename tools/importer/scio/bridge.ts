@@ -13,6 +13,7 @@ import {
   type CropSpec,
   type QuestionPlan,
 } from './crops';
+import { bodyFontSize, cropScale, OPTION_WIDTH_PX, STEM_WIDTH_PX } from './cropSize';
 import { CROP_SCALE, PdfRenderer, type Rect } from './figures';
 import { cutRedrawn, type RedrawGeometry } from './redraw';
 import { InkGrid } from './inkgrid';
@@ -56,9 +57,12 @@ export interface BridgeResult {
 const SECTION_IDS = ['verbalni', 'analyticky'];
 const plainOf = (p: Paragraph) => p.map((i) => i.text).join('');
 const CONTEXT_KINDS = ['instruction', 'stimulus', 'text'];
-/** Pixelů obrazovky na bod PDF; výřezy i text se zobrazují ve stejném poměru ke zdroji. */
+/** Pixelů obrazovky na bod PDF u odsazení textu a kontextových výřezů. */
 export const PX_PER_PT = 1.29;
 const px = (pt: number) => Math.round(pt * PX_PER_PT);
+const size = (v: number) => Math.round(v * 100) / 100;
+/** Časové limity oddílů (s): https://www.scioexams.com/obecne-studijni-predpoklady */
+export const SECTION_TIME_LIMITS: Record<string, number> = { verbalni: 2100, analyticky: 3000 };
 
 /** Důvody, které se řeší výřezem; ostatní (např. nečekaná návěští) znamenají, že se otázka nepřevede. */
 const CROPPABLE: ReadonlySet<ReviewReason> = new Set([
@@ -329,6 +333,7 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
     const htmls = new Map<string, string>();
     const manifestQuestions: Manifest['questions'] = [];
     const blockedList: BridgeResult['blocked'] = [];
+    const capped: string[] = [];
     let textOnly = 0;
     let withCrops = 0;
     let cropCount = 0;
@@ -473,6 +478,31 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
           rendered.push(r);
         }
 
+        // Text ve výřezech má být stejně velký jako okolní text (viz `cropSize.ts`).
+        const fontPt = bodyFontSize(
+          page.runs.filter(
+            (r) =>
+              r.x >= parsed.box.x0 &&
+              r.x < parsed.box.x1 &&
+              r.y >= parsed.box.y0 &&
+              r.y <= parsed.box.y1,
+          ),
+        );
+        const widthOf = (r: Rendered) => r.ref.region.x1 - r.ref.region.x0;
+        const stemScale = cropScale(
+          fontPt,
+          [...renderedByStem.values()].map(widthOf),
+          STEM_WIDTH_PX,
+        );
+        // Jedno měřítko pro všechny možnosti otázky.
+        const optionScale = cropScale(
+          fontPt,
+          [...renderedOpt.values()].map(widthOf),
+          OPTION_WIDTH_PX,
+        );
+        if (renderedByStem.size && stemScale.capped) capped.push(`${q.number} (zadání)`);
+        if (renderedOpt.size && optionScale.capped) capped.push(`${q.number} (možnosti)`);
+
         stemHtml = [];
         stemPlain = [];
         let headingsDone = !headingCtx;
@@ -509,16 +539,17 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
             return;
           }
           const r = renderedByStem.get(u.crop)!;
-          const left = Math.max(0, r.ref.region.x0 - plan.textLeft);
-          const w = px(r.ref.region.x1 - r.ref.region.x0);
+          const w = size(widthOf(r) * stemScale.pxPerPt);
+          const offset = Math.max(0, r.ref.region.x0 - plan.textLeft) * stemScale.pxPerPt;
+          const left = size(Math.max(0, Math.min(offset, STEM_WIDTH_PX - w)));
           if (!headingsDone && i === headingsAt) {
             stemHtml.push(
-              `<div class="block cols" style="width:${w}px;margin-left:${px(left)}px"><b>vlevo</b><b>vpravo</b></div>`,
+              `<div class="block cols" style="width:${w}px;margin-left:${left}px"><b>vlevo</b><b>vpravo</b></div>`,
             );
             headingsDone = true;
           }
           stemHtml.push(
-            `<figure class="figure"><img class="crop" data-crop="${escapeHtml(r.ref.id)}" alt="${escapeHtml(u.crop.alt)}" width="${w}" style="margin-left:${px(left)}px" src="${r.dataUrl}"></figure>`,
+            `<figure class="figure"><img class="crop" data-crop="${escapeHtml(r.ref.id)}" alt="${escapeHtml(u.crop.alt)}" style="width:${w}px;margin-left:${left}px" src="${r.dataUrl}"></figure>`,
           );
         });
         if (!headingsDone)
@@ -534,7 +565,7 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
               optionPlain.set(s.label, '');
               return {
                 label: s.label,
-                html: `<img class="crop opt" data-crop="${escapeHtml(r.ref.id)}" alt="${escapeHtml(s.alt)}" width="${px(r.ref.region.x1 - r.ref.region.x0)}" src="${r.dataUrl}">`,
+                html: `<img class="crop opt" data-crop="${escapeHtml(r.ref.id)}" alt="${escapeHtml(s.alt)}" style="width:${size(widthOf(r) * optionScale.pxPerPt)}px" src="${r.dataUrl}">`,
               };
             }),
           }));
@@ -609,7 +640,11 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
           ...options.meta,
           // Dokud uživatel obsah i metadata sám neověří, test se nespouští (stav „Připravuje se“).
           verified: false,
-          timeLimits: {},
+          timeLimits: Object.fromEntries(
+            ir.sections.flatMap((s) =>
+              s.id in SECTION_TIME_LIMITS ? [[s.id, SECTION_TIME_LIMITS[s.id]]] : [],
+            ),
+          ),
         },
         null,
         2,
@@ -631,14 +666,16 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
     );
     const browser = await launchBrowser();
     try {
-      const page = await browser.newPage({
-        deviceScaleFactor: 2,
-        viewport: { width: 800, height: 600 },
-      });
       for (const [id, html] of htmls) {
         await writeFile(join(paths.dir, 'render', 'html', `${id}.html`), html, 'utf8');
+        // Nová stránka pro každou otázku: rastr zmenšených výřezů nezávisí na předchozích otázkách.
+        const page = await browser.newPage({
+          deviceScaleFactor: 2,
+          viewport: { width: 800, height: 600 },
+        });
         await page.setContent(html);
         await snapshot(page, join(paths.questionsDir, `${id}.png`));
+        await page.close();
       }
     } finally {
       await browser.close();
@@ -649,7 +686,12 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
       withCrops,
       blocked: blockedList.sort((a, b) => a.number - b.number),
       crops: cropCount + contextCrop.size,
-      notes: ['Metadata: `verified` je false; časové limity nejsou doloženy (prázdné).'],
+      notes: [
+        'Metadata: `verified` je false; časové limity podle scioexams.com, bodování není doloženo.',
+        ...(capped.length
+          ? [`Výřezy zmenšené kvůli šířce (text menší než okolní): ${capped.join(', ')}.`]
+          : []),
+      ],
     };
   } finally {
     await renderer.close();
