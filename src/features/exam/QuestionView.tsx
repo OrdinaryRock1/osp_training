@@ -10,6 +10,8 @@ export interface QuestionViewProps {
   questions: readonly AttemptQuestion[];
   responses: ReadonlyMap<string, QuestionResponse>;
   imageUrl: (questionId: string) => string;
+  /** Popis obrázku s číslem úlohy a testem. */
+  imageAlt: (question: AttemptQuestion) => string;
   onAnswer: (questionId: string, groupId: string, label: OptionLabel | null) => void;
   onClear: (questionId: string) => void;
   onToggleMark: (questionId: string) => void;
@@ -49,6 +51,7 @@ export function QuestionView({
   questions,
   responses,
   imageUrl,
+  imageAlt,
   onAnswer,
   onClear,
   onToggleMark,
@@ -139,7 +142,7 @@ export function QuestionView({
           <ZoomableImage
             key={question.questionId}
             src={imageUrl(question.questionId)}
-            alt={`Zadání úlohy ${question.number}`}
+            alt={imageAlt(question)}
             zoom={zoom}
             onZoom={setZoom}
           />

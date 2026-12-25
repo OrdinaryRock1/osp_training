@@ -396,7 +396,7 @@ describe('vyhodnocení', () => {
     expect(screen.getByRole('group', { name: 'Odpověď' })).toHaveTextContent(
       'Moje odpověďA ✗ špatněSprávná odpověďC',
     );
-    expect(screen.getByRole('img', { name: 'Zadání úlohy 3' })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: /^Zadání úlohy 3,/ })).toHaveAttribute(
       'src',
       'https://h.test/tests/synthetic-timed/questions/tq-3.png',
     );

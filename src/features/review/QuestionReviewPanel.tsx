@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, EmptyState, Panel } from '../../components/ui';
 import {
   matchesFilter,
@@ -38,8 +38,13 @@ export function QuestionReviewPanel({
   describe,
 }: {
   questions: QuestionReview[];
-  /** Obrázek, popis (oddíl nebo test) a naměřený čas jedné úlohy. */
-  describe: (question: QuestionReview) => { src: string; label: string; time: string };
+  /** Obrázek s popisem, oddíl nebo test a naměřený čas jedné úlohy. */
+  describe: (question: QuestionReview) => {
+    src: string;
+    alt: string;
+    label: string;
+    time: string;
+  };
 }) {
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -50,6 +55,12 @@ export function QuestionReviewPanel({
     shown.findIndex((q) => q.questionId === currentId),
   );
   const question = shown[index];
+  // Následující obrázek se načte dopředu.
+  const next = shown[index + 1];
+  const nextSrc = next ? describe(next).src : null;
+  useEffect(() => {
+    if (nextSrc) new Image().src = nextSrc;
+  }, [nextSrc]);
   const go = (step: number) => setCurrentId(shown[index + step]?.questionId ?? currentId);
 
   return (
@@ -123,6 +134,7 @@ function Detail({
   label,
   time,
   src,
+  alt,
   zoom,
   onZoom,
 }: {
@@ -130,6 +142,7 @@ function Detail({
   label: string;
   time: string;
   src: string;
+  alt: string;
   zoom: number;
   onZoom: (zoom: number) => void;
 }) {
@@ -156,13 +169,7 @@ function Detail({
       <div className="mb-2 flex justify-end">
         <ZoomControls zoom={zoom} onZoom={onZoom} />
       </div>
-      <ZoomableImage
-        key={question.questionId}
-        src={src}
-        alt={`Zadání úlohy ${question.number}`}
-        zoom={zoom}
-        onZoom={onZoom}
-      />
+      <ZoomableImage key={question.questionId} src={src} alt={alt} zoom={zoom} onZoom={onZoom} />
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {question.groups.map((g, i) => (
           <Answers

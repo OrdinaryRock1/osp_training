@@ -86,6 +86,13 @@
     outline: 3px solid var(--focus);
     outline-offset: 2px;
   }
+  /* Na zeleném a červeném pásu by zelený obrys nebyl vidět. */
+  .bg-accent :focus-visible {
+    outline-color: var(--on-accent);
+  }
+  .bg-danger :focus-visible {
+    outline-color: var(--on-danger);
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

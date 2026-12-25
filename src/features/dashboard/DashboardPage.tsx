@@ -171,7 +171,8 @@ function Trend({ points }: { points: TrendPoint[] }) {
         />
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-2">
+          {/* Grafy jsou jen obrázek; totéž v textu je v seznamu pod nimi. */}
+          <div className="grid gap-4 lg:grid-cols-2" aria-hidden="true">
             <figure>
               <figcaption className="mb-1 text-sm font-bold">Body</figcaption>
               <Suspense fallback={<LoadingState />}>
@@ -193,7 +194,10 @@ function Trend({ points }: { points: TrendPoint[] }) {
             </figure>
           </div>
           <p className="mt-2 text-xs text-muted">● první pokus · ○ opakovaný pokus</p>
-          <ul className="mt-3 flex flex-col divide-y divide-border text-sm">
+          <ul
+            aria-label="Vývoj výsledků v textu (totéž co grafy)"
+            className="mt-3 flex flex-col divide-y divide-border text-sm"
+          >
             {[...points].reverse().map((p) => (
               <li key={p.attemptId} className="flex flex-wrap justify-between gap-x-4 py-2">
                 <Link

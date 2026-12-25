@@ -1,4 +1,5 @@
 import { Link, Outlet, useMatch } from 'react-router-dom';
+import { useFocusRescue } from '../../hooks/useFocusRescue';
 import { cn } from '../../lib/cn';
 import { MainNav } from './MainNav';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -6,10 +7,16 @@ import { ThemeSwitcher } from './ThemeSwitcher';
 export function AppLayout() {
   // Spodní lišta by na mobilu zakrývala odpovědi rozpracovaného pokusu.
   const inAttempt = useMatch('/pokus/:attemptId') !== null;
+  useFocusRescue();
   return (
     <div className="flex min-h-dvh flex-col">
       <a
         href="#obsah"
+        // Adresa za „#“ patří routeru, proto se jen přesune fokus.
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('obsah')?.focus();
+        }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary"
       >
         Přeskočit na obsah
@@ -55,7 +62,7 @@ export function AppLayout() {
       <main
         id="obsah"
         tabIndex={-1}
-        className={cn('flex-1 outline-none', !inAttempt && 'pb-20 md:pb-0')}
+        className={cn('flex-1 focus-visible:-outline-offset-3', !inAttempt && 'pb-20 md:pb-0')}
       >
         <Outlet />
       </main>

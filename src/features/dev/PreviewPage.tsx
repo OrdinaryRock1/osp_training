@@ -74,6 +74,7 @@ function Preview({ item }: { item: ValidCatalogItem }) {
           questions={snapshotQuestions(section)}
           responses={responses}
           imageUrl={imageUrl}
+          imageAlt={(q) => `Zadání úlohy ${q.number}, ${item.test.title}`}
           onAnswer={(id, group, label) => change(id, (r) => withAnswer(r, group, label, 0))}
           onClear={(id) => change(id, (r) => ({ ...r, answers: {} }))}
           onToggleMark={(id) => change(id, (r) => ({ ...r, markedForReview: !r.markedForReview }))}

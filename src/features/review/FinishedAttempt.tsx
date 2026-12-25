@@ -104,6 +104,7 @@ function Result({
     const test = catalog.find((i) => i.id === from.testId);
     return {
       src: (test && questionImageUrl(test, from.questionId)) ?? '',
+      alt: `Zadání úlohy ${from.number}, ${from.testTitle}`,
       label: found.question.source ? `${from.testTitle} · úloha ${from.number}` : from.sectionTitle,
       time: formatDuration(timings.get(q.questionId) ?? null),
     };

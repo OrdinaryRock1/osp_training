@@ -212,6 +212,19 @@ function SaveAlert({ session, snapshot }: { session: ExamSession; snapshot: Exam
   );
 }
 
+function ClockAlert({ snapshot }: { snapshot: ExamSnapshot }) {
+  if (!snapshot.clockShifted) return null;
+  return (
+    <p
+      role="alert"
+      className="bg-warning-bg px-4 py-2 text-sm font-semibold text-warning-fg sm:px-6"
+    >
+      Systémové hodiny se během pokusu posunuly. Posun zpět čas nepřidá; posun dopředu se počítá
+      jako uplynulý čas, stejně jako uspání počítače. Zkontrolujte čas v počítači.
+    </p>
+  );
+}
+
 function Pause({
   session,
   snapshot,
@@ -226,6 +239,7 @@ function Pause({
   return (
     <>
       <SaveAlert session={session} snapshot={snapshot} />
+      <ClockAlert snapshot={snapshot} />
       <PageContainer title={attempt.testTitle}>
         <Panel title={`Připraveno: ${next.title}`}>
           {previous && (
@@ -279,6 +293,13 @@ function Exam({
     [attempt, section, items],
   );
   const onShow = useCallback((questionId: string | null) => session.show(questionId), [session]);
+  const imageAlt = useCallback(
+    (question: AttemptQuestion) => {
+      const from = sourceOf(attempt, section, question);
+      return `Zadání úlohy ${from.number}, ${from.testTitle}`;
+    },
+    [attempt, section],
+  );
   const caption = (q: AttemptQuestion) =>
     q.source ? `${q.source.testTitle} · úloha ${q.source.number}` : null;
   return (
@@ -351,12 +372,14 @@ function Exam({
           )}
         </section>
         <SaveAlert session={session} snapshot={snapshot} />
+        <ClockAlert snapshot={snapshot} />
       </div>
 
       <QuestionView
         questions={section.questions}
         responses={snapshot.responses}
         imageUrl={imageUrl}
+        imageAlt={imageAlt}
         onShow={onShow}
         caption={caption}
         onAnswer={(q, g, label) => session.answer(q, g, label)}

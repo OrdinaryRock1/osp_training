@@ -44,7 +44,11 @@ export default function TrendChart({
 }) {
   return (
     <ResponsiveContainer width="100%" height={220}>
-      <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+      <LineChart
+        accessibilityLayer={false}
+        data={data}
+        margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+      >
         <CartesianGrid stroke="var(--border)" vertical={false} />
         <XAxis dataKey="label" tick={axis} stroke="var(--border)" minTickGap={16} />
         <YAxis tick={axis} stroke="var(--border)" width={36} domain={domain ?? ['auto', 'auto']} />

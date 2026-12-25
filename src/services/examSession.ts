@@ -10,6 +10,7 @@ import {
 } from '../domain/attempt';
 import type { OptionLabel } from '../domain/testDefinition';
 import { ResponseRejectedError, type Repository } from '../data/db/repository';
+import { CLOCK_TOLERANCE_MS } from '../lib/clock';
 import { attemptLockName, holdLock, type LockApi } from './locks';
 
 export interface ExamServices {
@@ -17,6 +18,8 @@ export interface ExamServices {
   /** `null` = prohlížeč Web Locks nemá (např. stránka mimo HTTPS). */
   locks: LockApi | null;
   now: () => number;
+  /** Systémové hodiny se rozešly s monotónními (viz `lib/clock`). */
+  clockShifted?: () => boolean;
   /** Je záložka aktivní? Testy ho nahradí. */
   isVisible?: () => boolean;
 }
@@ -39,6 +42,8 @@ export interface ExamSnapshot {
   busy: boolean;
   /** Čas poslední kontroly; obnovuje se, když se změní zobrazená vteřina. */
   now: number;
+  /** Během otevřené stránky se posunuly systémové hodiny. */
+  clockShifted: boolean;
 }
 
 const RETRY_MS = 5000;
@@ -62,6 +67,7 @@ export class ExamSession {
     saveError: null,
     busy: false,
     now: 0,
+    clockShifted: false,
   };
   private readonly listeners = new Set<() => void>();
   private readonly unsaved = new Map<string, QuestionResponse>();
@@ -362,6 +368,13 @@ export class ExamSession {
     const { attempt, phase, busy, save } = this.snapshot;
     if (phase !== 'ready' || !attempt || busy) return;
     const now = this.services.now();
+    // Po obnovení stránky monotónní kotva chybí; čas před začátkem oddílu prozradí posun zpět.
+    const started = activeSection(attempt)?.startedAt ?? null;
+    if (
+      !this.snapshot.clockShifted &&
+      (this.services.clockShifted?.() || (started !== null && now < started - CLOCK_TOLERANCE_MS))
+    )
+      this.set({ clockShifted: true });
     const waitRetry = save === 'error' && now < this.nextRetryAt;
     const section = activeSection(attempt);
     if (section && shownSeconds(section, now) !== shownSeconds(section, this.snapshot.now))
