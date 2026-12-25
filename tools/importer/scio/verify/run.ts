@@ -232,6 +232,12 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
         });
       if (r.options.length === 0)
         add(q.number, { check: 'options', level: 'FAIL', message: 'Otázka nemá žádné možnosti.' });
+      for (const n of r.splitNumbers)
+        add(q.number, {
+          check: 'number-split',
+          level: 'FAIL',
+          message: `Číslo „${n}“ je v obrázku rozdělené na dva řádky.`,
+        });
       for (const f of paragraphStartFindings(manifest, doc, q, r.paragraphs)) add(q.number, f);
       for (const f of spaceSplitFindings(manifest, doc, q, r.spaced)) add(q.number, f);
       await page.close();

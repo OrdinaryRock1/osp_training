@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import {
   buildVerifiedKey,
   parseContentConfirmations,
@@ -104,6 +104,61 @@ const readMeta = (path: string, errors: string[]) =>
     'meta.json',
     errors,
   );
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Soubory v adresáři (relativní cesty), `test.json` poslední: odkazuje na ostatní. */
+async function filesIn(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((e) => e.isFile())
+    .map((e) => relative(dir, join(e.parentPath, e.name)))
+    .sort((a, b) => Number(a === 'test.json') - Number(b === 'test.json') || (a < b ? -1 : 1));
+}
+
+/**
+ * Přenese obsah `from` do `to` po souborech a smaže, co v `from` není. Adresáře se nepřejmenovávají:
+ * běžící `vite` sleduje podadresáře `public/` a Windows pak přejmenování nadřazené složky odmítne
+ * (EPERM). Zápis souboru, který zrovna někdo čte, se krátce opakuje.
+ */
+async function syncDir(from: string, to: string): Promise<void> {
+  const files = await filesIn(from);
+  for (const file of files) {
+    await mkdir(dirname(join(to, file)), { recursive: true });
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await copyFile(join(from, file), join(to, file));
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw error;
+        await new Promise((r) => setTimeout(r, 100 * attempt));
+      }
+    }
+  }
+  const keep = new Set(files);
+  for (const file of await filesIn(to))
+    if (!keep.has(file)) await rm(join(to, file), { force: true });
+}
+
+/** Značka vedle zálohy: záloha je celá. Vzniká po ní a mizí před ní. */
+const backupMarker = (backup: string) => `${backup}.complete`;
+
+async function dropBackup(backup: string): Promise<void> {
+  await rm(backupMarker(backup), { force: true });
+  await rm(backup, { recursive: true, force: true });
+}
+
+async function restoreBackup(targetDir: string, backup: string): Promise<void> {
+  await syncDir(backup, targetDir);
+  await dropBackup(backup);
+}
+
+/** Přerušená výměna: celá záloha se vrátí; bez značky se cíl ještě neměnil a záloha se zahodí. */
+async function recoverInterrupted(targetDir: string, backup: string): Promise<void> {
+  if (await exists(backupMarker(backup))) await restoreBackup(targetDir, backup);
+  else await dropBackup(backup);
+}
 
 /**
  * Publikace OBSAHU testu do `public/tests/<id>/`. Vyžaduje potvrzení všech otázek v kontrole
@@ -210,11 +265,7 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
   const targetDir = join(publicDir, 'tests', testId);
   const staging = join(workRoot, '.publish', testId);
   const backup = join(workRoot, '.publish', `${testId}.old`);
-  // Přerušená výměna (pád mezi dvěma přejmenováními): původní verze se nejdřív vrátí.
-  if (await exists(backup)) {
-    if (await exists(targetDir)) await rm(backup, { recursive: true, force: true });
-    else await rename(backup, targetDir);
-  }
+  await recoverInterrupted(targetDir, backup);
   const replacing = await exists(targetDir);
   if (replacing) {
     if (!options.replace)
@@ -254,20 +305,32 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
     await generateCatalog(staging);
     await assertValid(staging);
 
-    // 2) Výměna dvěma přejmenováními; při jakékoli chybě se vrátí původní verze.
-    await mkdir(join(publicDir, 'tests'), { recursive: true });
-    if (replacing) await rename(targetDir, backup);
+    // 2) Zápis po souborech; při jakékoli chybě se vrátí původní verze.
+    if (replacing) {
+      await rm(backup, { recursive: true, force: true });
+      await syncDir(targetDir, backup);
+      await writeFile(backupMarker(backup), '', 'utf8');
+    }
     try {
-      await rename(stagedDir, targetDir);
+      await syncDir(stagedDir, targetDir);
       await generateCatalog(publicDir);
       await assertValid(publicDir);
     } catch (error) {
-      await rm(targetDir, { recursive: true, force: true });
-      if (replacing) await rename(backup, targetDir);
-      await generateCatalog(publicDir);
+      try {
+        if (replacing) await restoreBackup(targetDir, backup);
+        else await rm(targetDir, { recursive: true, force: true });
+        await generateCatalog(publicDir);
+      } catch (restoreError) {
+        throw new PublishError([
+          `Publikace selhala: ${reasonOf(error)}`,
+          replacing
+            ? `Původní verzi se nepodařilo vrátit (${reasonOf(restoreError)}). Celá je v ${backup}; další spuštění publish-content ji vrátí.`
+            : `Neúplný test se nepodařilo odstranit (${reasonOf(restoreError)}): ${targetDir}.`,
+        ]);
+      }
       throw error;
     }
-    await rm(backup, { recursive: true, force: true });
+    if (replacing) await dropBackup(backup);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

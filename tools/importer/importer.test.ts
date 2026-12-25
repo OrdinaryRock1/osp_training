@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, watch } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -511,12 +511,59 @@ describe('publikace', () => {
       expect(await publicState()).toEqual(before);
     });
 
-    it('přerušenou výměnu dokončí: záloha se nejdřív vrátí', async () => {
+    it('vymění test, i když jeho podadresář někdo sleduje (běžící vite; ve Windows EPERM)', async () => {
+      const { image } = await changedVersion();
+      const questions = join(publicDir, 'tests', ID, 'questions');
+      const watcher = watch(questions, () => {});
+      try {
+        await publish();
+      } finally {
+        watcher.close();
+      }
+      expect(await readFile(join(questions, 'section-1-q1.png'))).toEqual(await readFile(image));
+    });
+
+    it('chyba uprostřed kopírování vrátí původní verzi celou', async () => {
+      const { paths } = await changedVersion();
+      const target = join(publicDir, 'tests', ID, 'questions');
+      // Druhý obrázek nejde zapsat (na jeho místě je adresář); první už v tu chvíli vyměněný je.
+      const blocked = join(target, 'section-1-q2.png');
+      const old = await readFile(join(target, 'section-1-q1.png'));
+      expect(await readFile(join(paths.questionsDir, 'section-1-q1.png'))).not.toEqual(old);
+      await rm(blocked);
+      await mkdir(blocked);
+      const before = await publicState();
+      await expect(publish()).rejects.toThrow(/section-1-q2/);
+      expect(await publicState()).toEqual(before);
+      expect(await readdir(join(workRoot, '.publish'))).toEqual([]);
+    });
+
+    /** Stav po pádu uprostřed výměny: záloha a zpola přepsaný cíl. */
+    async function crashed(complete: boolean) {
       await changedVersion();
-      await mkdir(join(workRoot, '.publish'), { recursive: true });
-      await rename(join(publicDir, 'tests', ID), join(workRoot, '.publish', `${ID}.old`));
+      const target = join(publicDir, 'tests', ID);
+      const before = await publicState();
+      const backup = join(workRoot, '.publish', `${ID}.old`);
+      await cp(target, backup, { recursive: true });
+      if (complete) {
+        await writeFile(`${backup}.complete`, '');
+        await writeFile(join(target, 'questions', 'section-1-q1.png'), 'zpola');
+        await rm(join(target, 'test.json'));
+      } else await rm(join(backup, 'test.json'));
+      return before;
+    }
+
+    it('přerušená výměna: celá záloha se při dalším spuštění vrátí', async () => {
+      const before = await crashed(true);
       await expect(publish(false)).rejects.toThrow(/už je publikován/);
-      expect(existsSync(join(publicDir, 'tests', ID, 'test.json'))).toBe(true);
+      expect(await publicState()).toEqual(before);
+      expect(await readdir(join(workRoot, '.publish'))).toEqual([]);
+    });
+
+    it('nedokončená záloha se zahodí a publikovaný test zůstane', async () => {
+      const before = await crashed(false);
+      await expect(publish(false)).rejects.toThrow(/už je publikován/);
+      expect(await publicState()).toEqual(before);
     });
 
     it('test s publikovaným klíčem odmítne vyměnit', async () => {

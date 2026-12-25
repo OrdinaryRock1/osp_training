@@ -92,6 +92,53 @@ export function expectedStarts(lines: PLine[], excluded: TopBox[]): PLine[] {
   return out;
 }
 
+/**
+ * Návěští výběru „synonymum“ a „antonymum“: stojí-li v PDF na samostatném řádku, musí být
+ * samostatným odstavcem i v obrázku.
+ */
+export function checkChoiceLabels(lines: PLine[], paragraphs: string[], what: string): Finding[] {
+  return ['synonymum', 'antonymum'].flatMap((word): Finding[] => {
+    const inPdf = lines.filter((l) => stripWs(l.text) === word).length;
+    const shown = paragraphs.filter((p) => p === word).length;
+    return inPdf === shown
+      ? []
+      : [
+          {
+            check: 'choice-label',
+            level: 'FAIL',
+            message: `${what}: „${word}“ je v PDF na samostatném řádku ${inPdf}×, v obrázku ${shown}×.`,
+          },
+        ];
+  });
+}
+
+/**
+ * Pokračovací řádek číslovaného tvrzení („1. Text“, další řádek odsazený pod textem) nesmí
+ * v obrázku začínat nový odstavec.
+ */
+export function checkNumberedItems(lines: PLine[], paragraphs: string[], what: string): Finding[] {
+  const starts = paragraphs.map((p) => canon(p));
+  const out: Finding[] = [];
+  let item: PLine | null = null;
+  for (const line of lines) {
+    if (/^\d{1,2}\.\s+\p{Lu}/u.test(line.text)) {
+      item = line;
+      continue;
+    }
+    const size = (line.y1 - line.y0) / 1.15;
+    if (item && !(line.x0 - item.x0 > 4 && line.x0 - item.x0 <= 3 * size)) item = null;
+    if (!item) continue;
+    const key = keyOf(line.text);
+    if (key.length >= 2 && starts.some((p) => p.startsWith(key)))
+      out.push({
+        check: 'numbered-item',
+        level: 'FAIL',
+        message: `${what}: řádek „${line.text.slice(0, 24)}“ v PDF pokračuje v číslovaném tvrzení, v obrázku začíná nový odstavec.`,
+      });
+  }
+  return out;
+}
+
 /** Klíč začátku odstavce: prvních několik znaků řádku bez mezer. */
 const keyOf = (text: string) => [...canon(stripWs(text))].slice(0, 8).join('');
 

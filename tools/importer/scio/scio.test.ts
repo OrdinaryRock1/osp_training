@@ -180,6 +180,17 @@ describe('rozbor stránky (syntetické rozvržení)', () => {
     expect(clean.questions[0]?.status).toBe('reconstructed');
   });
 
+  it('úplný rámeček rozhodne, i když je táž možnost jen částečně tučná; jinde tučné = nejisté', () => {
+    const same = pipeline({ framed: 2, partialBold: 2 }).draft.questions[0]!.groups[0]!;
+    expect(same).toMatchObject({ state: 'candidate', candidate: 'C', note: null });
+    expect(same.marks).toEqual([{ label: 'C', signals: ['frame'] }]);
+    const other = pipeline({ framed: 2, partialBold: 1 }).draft.questions[0]!.groups[0]!;
+    expect(other).toMatchObject({ state: 'uncertain', candidate: null });
+    // Bez rámečku částečně tučná možnost dál nic neznamená.
+    const alone = pipeline({ partialBold: 2 }).draft.questions[0]!.groups[0]!;
+    expect(alone).toMatchObject({ state: 'uncertain', candidate: null });
+  });
+
   it('konflikt tučného písma a rámečku na různých možnostech = nejisté', () => {
     const g = pipeline({ bold: [0], framed: 2 }).draft.questions[0]!.groups[0]!;
     expect(g).toMatchObject({ state: 'uncertain', candidate: null });
@@ -684,6 +695,39 @@ describe('splitParagraphs: začátky odstavců z PDF', () => {
       line('při čtení zleva doprava.', 676, 90, 130),
     ]);
     expect(ps).toHaveLength(1);
+  });
+});
+
+describe('mezera mezi tisíci', () => {
+  it('je nezlomitelná jen uvnitř čísla', () => {
+    const html = (text: string) => inlineHtml([{ text } as never]);
+    expect(html('celkem 1 100 diváků')).toBe('celkem 1\u00a0100 diváků');
+    expect(html('částku 3 000 Kč, 12 500 000')).toBe('částku 3\u00a0000 Kč, 12\u00a0500\u00a0000');
+    for (const same of ['50 kg jablek', 'v roce 2019 300 lidí', '1 1000', '20 10 5', '0,5 100'])
+      expect(html(same)).toBe(same);
+  });
+});
+
+describe('splitParagraphs: návěští výběru', () => {
+  const line = (text: string, y: number): Line => ({
+    text,
+    y,
+    x0: 31,
+    x1: 31 + text.length * 5,
+    size: 10,
+    runs: [run(text, 31, y)],
+  });
+  it('„synonymum“ a „antonymum“ na vlastním řádku je vlastní odstavec i po jediné větě', () => {
+    for (const word of ['synonymum', 'antonymum'])
+      expect(
+        splitParagraphs([line('Věta s podtrženým výrazem.', 464), line(word, 446)]),
+      ).toHaveLength(2);
+    expect(
+      splitParagraphs([
+        line('Najděte k výrazu z této věty jeho', 464),
+        line('synonymum v nabídce.', 452),
+      ]),
+    ).toHaveLength(1);
   });
 });
 

@@ -579,13 +579,15 @@ describe('planQuestion: zarovnání řádků se značkou odstavce', () => {
     italic: false,
     symbol: false,
   });
-  const plan = (second: { x: number; w: number }) => {
-    const runs: TextRun[] = [
+  const plan = (second: { x: number; w: number }) =>
+    planOf([
       run('Je jednociferné číslo prvočíslo, když nejde o číslo složené?', 31, 720, 254),
       run('Tvrzení (1) Číslo není dělitelné ani dvěma, ani třemi.', 42, 700, 158),
       // střed druhého řádku leží přesně ve středu oblasti (jako vycentrovaný text)
       run('Tvrzení (2) Číslo není dělitelné ani třemi, ani čtyřmi.', second.x, 680, second.w),
-    ];
+    ]);
+  const planOf = (stem: TextRun[]) => {
+    const runs = [...stem];
     ['A', 'B', 'C', 'D'].forEach((l, i) => {
       const y = 640 - i * 22;
       runs.push(run(`(${l})`, 31, y, 14), run('Možnost', 60, y, 35));
@@ -619,5 +621,21 @@ describe('planQuestion: zarovnání řádků se značkou odstavce', () => {
       expect(u.align).toBe('left');
       expect(u.indent).toBeCloseTo(11, 0);
     }
+  });
+
+  it('číslované tvrzení na dvou řádcích je jeden textový odstavec, ne dva ani výřez', () => {
+    const t = texts(
+      planOf([
+        run('Která z následujících tvrzení vyplývají z uvedeného textu?', 31, 720, 254),
+        run('1. Různorodost organismů v některých', 37, 704, 223),
+        run('ledovcích je nečekaně velká.', 45.5, 692, 120),
+        run('2. Druhé tvrzení je krátké a', 37, 680, 214),
+        run('pokračuje také.', 45.5, 668, 60),
+      ]),
+    ).map((u) => ({ text: u.paragraph.map((i) => i.text).join(''), indent: Math.round(u.indent) }));
+    expect(t.slice(1)).toEqual([
+      { text: '1. Různorodost organismů v některých ledovcích je nečekaně velká.', indent: 6 },
+      { text: '2. Druhé tvrzení je krátké a pokračuje také.', indent: 6 },
+    ]);
   });
 });

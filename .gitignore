@@ -17,6 +17,7 @@ public/tests/catalog.json
 
 # Balíčky obrázků ke kontrole
 *.zip
+ke-kontrole/
 
 # Otisky nezávisle přečteného klíče (z tak malého počtu možností by šel klíč dopočítat)
 klic-otisky.json

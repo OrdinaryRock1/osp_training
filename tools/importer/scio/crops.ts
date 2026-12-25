@@ -16,6 +16,8 @@ import {
   type Line,
   type Paragraph,
   type Rule,
+  CHOICE_LABEL_LINE,
+  continuesNumberedItem,
 } from './structure';
 
 /**
@@ -721,7 +723,7 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
     const sameKind = last && last.special === special[i];
     const bigGap = lastLine ? isParagraphGap(lastLine.y - l.y, pitch) : false;
     // Odrážka a „Tvrzení (n)“ začínají odstavec i bez větší mezery.
-    const marker = !special[i] && PARAGRAPH_MARKER.test(l.text);
+    const marker = !special[i] && (PARAGRAPH_MARKER.test(l.text) || CHOICE_LABEL_LINE.test(l.text));
     // Řádkování se odhaduje i z řádků v tabulce; vycentrovaná věta se proto nedělí jen kvůli mezeře.
     const wrapped = !!lastLine && isCenteredContinuation(lastLine, l);
     if (last && sameKind && !(bigGap && !special[i] && !wrapped) && !marker) last.lines.push(l);
@@ -753,6 +755,8 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
   });
   const rightMax = lines.length ? Math.max(...lines.map((l) => l.x1)) : area.x1;
   const centerX = (baseX + rightMax) / 2;
+  /** Číslovaná tvrzení, která by krátký řádek jinak rozdělil; jejich předsazení je v pořádku. */
+  const joinedItems = new Set<Line[]>();
   const alignOf = (ls: Line[]): { align: 'left' | 'center'; indent: number } | null => {
     if (ls.some((l, i) => i < ls.length - 1 && /\w-$/.test(l.text))) return null;
     // Řádek se značkou odstavce (odrážka, „Tvrzení (n)“, „n)“) je odsazená položka, nikdy ne vycentrovaný text.
@@ -760,8 +764,10 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
       !PARAGRAPH_MARKER.test(ls[0]!.text) &&
       ls.every((l) => Math.abs((l.x0 + l.x1) / 2 - centerX) <= 3);
     if (centered && (ls.length > 1 || ls[0]!.x0 > baseX + 6)) return { align: 'center', indent: 0 };
-    if (hasVaryingIndent(ls)) return null;
+    const hanging = joinedItems.has(ls);
+    if (!hanging && hasVaryingIndent(ls)) return null;
     const indent = ls[0]!.x0 - baseX;
+    if (hanging) return { align: 'left', indent: indent <= 4 ? 0 : indent };
     if (indent <= 4) return { align: 'left', indent: 0 };
     // celý blok odsazen shodně (jinak by šlo o seznam s předsazením: výřez)
     const full = ls.filter((l) => l.x1 - l.x0 >= 0.5 * Math.max(...ls.map((m) => m.x1 - m.x0)));
@@ -785,9 +791,14 @@ export function planQuestion(page: LayoutPage, ink: InkGrid, area: Box, alt: str
       continue;
     }
     let cur: Line[] = [];
-    for (const l of b.lines) {
+    for (const [i, l] of b.lines.entries()) {
       cur.push(l);
       if (l.x1 < rightMax - 14) {
+        const next = b.lines[i + 1];
+        if (next && continuesNumberedItem(cur, next)) {
+          joinedItems.add(cur);
+          continue;
+        }
         expanded.push({ lines: cur, special: false });
         cur = [];
       }

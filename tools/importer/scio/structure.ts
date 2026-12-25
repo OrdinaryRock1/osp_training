@@ -331,6 +331,28 @@ export function hasVaryingIndent(lines: Line[]): boolean {
  */
 export const PARAGRAPH_MARKER = /^\s*(?:[•·▪■◦●○‣⁃]|Tvrzení\s*\(\d+\)|\(\d{1,2}\)|\d{1,2}\)\s)/u;
 
+/**
+ * Řádek, na kterém stojí jen „synonymum“ nebo „antonymum“, je návěští výběru a je vždy samostatný.
+ * U zadání z jediného řádku ho nejde poznat podle mezery (není s čím ji porovnat).
+ */
+export const CHOICE_LABEL_LINE = /^\s*(?:synonymum|antonymum)\s*$/u;
+
+/** Začátek číslovaného tvrzení „1. Text…“ (ne datum „5. května“). */
+const NUMBERED_ITEM = /^\s*\d{1,2}\.\s+\p{Lu}/u;
+
+/**
+ * Pokračovací řádek číslovaného tvrzení: předsazené číslo, text pokračuje odsazený pod textem.
+ * `item` jsou dosavadní řádky tvrzení.
+ */
+export const continuesNumberedItem = (item: readonly Line[], line: Line): boolean => {
+  const first = item[0];
+  if (!first || !NUMBERED_ITEM.test(first.text) || NUMBERED_ITEM.test(line.text)) return false;
+  const hang = line.x0 - first.x0;
+  return (
+    hang > 4 && hang <= 3 * first.size && item.slice(1).every((l) => Math.abs(l.x0 - line.x0) <= 2)
+  );
+};
+
 /** Zkrácený řádek: volné místo na konci je aspoň tolik násobků velikosti písma (nezlomitelné dvojice slov ho nevyplní). */
 export const SHORT_LINE_FACTOR = 4.5;
 
@@ -389,7 +411,7 @@ export function splitParagraphs(lines: Line[]): Line[][] {
     const prev = lines[i - 1]!;
     const line = lines[i]!;
     const big = isParagraphGap(gaps[i - 1]!, typical);
-    const marker = PARAGRAPH_MARKER.test(line.text);
+    const marker = PARAGRAPH_MARKER.test(line.text) || CHOICE_LABEL_LINE.test(line.text);
     const room = centered ? widest - (prev.x1 - prev.x0) : right - prev.x1;
     const short =
       room >= firstTokenWidth(line) + 0.25 * line.size + 1.5 &&

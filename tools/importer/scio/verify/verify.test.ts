@@ -23,7 +23,7 @@ import {
 import type { RenderedQuestion } from './dom';
 import { checkVerifyGate } from './gate';
 import { manifestSchema } from './manifest';
-import type { PLine } from './paragraphCheck';
+import { checkChoiceLabels, checkNumberedItems, type PLine } from './paragraphCheck';
 import { components, decodePng, encodePng, type Img } from './pixels';
 import { resolvePoppler } from './poppler';
 import { sha256, verifyTest, type VerifyReport } from './run';
@@ -150,6 +150,7 @@ describe('kontrola formátování a vzhledu', () => {
     stem: [],
     headings: [],
     paragraphs: [],
+    splitNumbers: [],
     spaced: [],
     crops: [],
     options: styles.map((style, i) => ({
@@ -1270,7 +1271,20 @@ describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstav
     ['OSP_2026-05_kveten_A.pdf', [30, 49]],
     ['OSP_2025-04_duben_A.pdf', [30]],
   ];
+  /** Další záměrné chyby v témže průchodu: číslo otázky, úprava HTML a nález. */
+  const EXTRA: Record<string, Array<[number, (h: string) => string, string]>> = {
+    'OSP_2026-04_duben_A.pdf': [
+      // Obyčejná mezera místo nezlomitelné: číslo se na konci řádku rozdělí.
+      [51, (h) => h.replace(/(\d)\u00a0(\d{3})/g, '$1 $2'), 'number-split'],
+      [9, (h) => h.replace(/<p class="heading"[^>]*>synonymum<\/p>/, 'synonymum'), 'choice-label'],
+    ],
+    'OSP_2025-04_duben_A.pdf': [
+      [17, (h) => h.replace(' ledovcích je', '</p><p class="stem">ledovcích je'), 'numbered-item'],
+      [8, (h) => h.replace(/<p class="heading"[^>]*>antonymum<\/p>/, 'antonymum'), 'choice-label'],
+    ],
+  };
   for (const [file, victims] of CASES) {
+    const extra = EXTRA[file] ?? [];
     describe.skipIf(!existsSync(resolve('docs', file)))(file, () => {
       let sc: Scenario;
       let mutated: VerifyReport;
@@ -1287,7 +1301,7 @@ describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstav
           mutateHtml: (id, h) =>
             ids.has(id)
               ? h.replace(/<\/p>(?:<\/div>)?\s*(?:<div class="stem-part">)?<p[^>]*>/g, ' ')
-              : h,
+              : (extra.find(([n]) => id === `q-${String(n).padStart(2, '0')}`)?.[1](h) ?? h),
         });
       }, 900_000);
       afterAll(async () => {
@@ -1306,6 +1320,14 @@ describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstav
         }
       });
 
+      for (const [n, , check] of extra)
+        it(`záměrná chyba u č. ${n} je FAIL s nálezem „${check}“, bez ní je otázka PASS`, () => {
+          expect(sc.baseline.questions.find((x) => x.number === n)!.status).toBe('PASS');
+          const q = mutated.questions.find((x) => x.number === n)!;
+          expect(q.status).toBe('FAIL');
+          expect(q.findings.map((f) => f.check)).toContain(check);
+        });
+
       it('ostatní otázky testu nemají nález o slitých odstavcích', () => {
         for (const q of mutated.questions)
           if (!victims.includes(q.number))
@@ -1321,6 +1343,34 @@ describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstav
 /* ------------------------------------------------------------------ */
 /* Slovo rozdělené jen odstupem (bez znaku mezery) nesmí mít v obrázku mezeru */
 /* ------------------------------------------------------------------ */
+
+describe('návěští výběru a číslovaná tvrzení proti PDF (čisté)', () => {
+  const line = (text: string, x0: number): PLine => ({
+    x0,
+    x1: 200,
+    y0: 100,
+    y1: 111.5,
+    base: 111.5,
+    text,
+    words: [],
+  });
+
+  it('„synonymum“ na vlastním řádku musí být vlastní odstavec', () => {
+    const pdf = [line('Věta s výrazem.', 31), line('synonymum', 31)];
+    expect(checkChoiceLabels(pdf, ['Větasvýrazem.', 'synonymum'], 't')).toEqual([]);
+    expect(checkChoiceLabels(pdf, ['Větasvýrazem.synonymum'], 't')[0]).toMatchObject({
+      check: 'choice-label',
+      level: 'FAIL',
+    });
+  });
+
+  it('pokračovací řádek tvrzení nesmí začínat odstavec; nový řádek u okraje smí', () => {
+    const pdf = [line('1. První tvrzení', 37), line('pokračuje zde.', 45), line('Nový text', 31)];
+    expect(checkNumberedItems(pdf, ['1.Prvnítvrzenípokračujezde.', 'Novýtext'], 't')).toEqual([]);
+    const f = checkNumberedItems(pdf, ['1.Prvnítvrzení', 'pokračujezde.', 'Novýtext'], 't');
+    expect(f.map((x) => x.check)).toEqual(['numbered-item']);
+  });
+});
 
 describe('kontrola mezery uvnitř slova (čisté)', () => {
   const word = (text: string, x0: number, x1: number) => ({ text, x0, x1, y0: 100, y1: 111.5 });

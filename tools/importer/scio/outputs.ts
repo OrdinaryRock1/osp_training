@@ -241,7 +241,14 @@ export function buildDraft(
           ],
         }))
         .filter((m) => m.signals.length > 0);
-      const mixed = g.some((o) => o.bold === 'mixed');
+      // Úplný rámeček kolem jediné možnosti je označení sám o sobě; to, že je táž možnost jen zčásti
+      // tučná (např. bez matematických znaků), mu neodporuje. Tučné písmo jinde ano.
+      const framed = g.filter((o) => o.framed);
+      const frameDecides =
+        framed.length === 1 &&
+        !g.some((o) => o.frameUnclear) &&
+        g.every((o) => o === framed[0] || o.bold === 'none');
+      const mixed = !frameDecides && g.some((o) => o.bold === 'mixed');
       let note: DraftNote | null = null;
       if (!structureOk) note = 'group-structure-uncertain';
       else if (mixed) note = 'mixed-bold';
@@ -292,10 +299,17 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Mezera mezi tisíci („1 100“) se na konci řádku nesmí zalomit. Mění se jen při vykreslení, text
+ * v `ir.json` zůstává. Vlastní prvek by v možnosti vypadal jako označení odpovědi.
+ */
+export const keepThousands = (text: string): string =>
+  text.replace(/(?<![\d,.])\d{1,3}(?: \d{3})+(?![\d])/g, (n) => n.replace(/ /g, '\u00a0'));
+
 export function inlineHtml(paragraph: Paragraph): string {
   return paragraph
     .map((part) => {
-      let html = escapeHtml(part.text);
+      let html = escapeHtml(keepThousands(part.text));
       if (part.underline) html = `<u>${html}</u>`;
       if (part.italic) html = `<i>${html}</i>`;
       if (part.strong) html = `<strong>${html}</strong>`;

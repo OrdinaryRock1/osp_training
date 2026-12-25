@@ -39,6 +39,8 @@ export interface RenderedQuestion {
   options: RenderedOption[];
   /** Text (bez mezer) každého odstavce zadání a kontextů v pořadí; možnosti a tabulky mimo. */
   paragraphs: string[];
+  /** Čísla s mezerou mezi tisíci, která jsou v obrázku rozdělená na dva řádky. */
+  splitNumbers: string[];
   /** Text odstavců, kontextů a možností s mezerami (jen sloučené do jedné), v pořadí. */
   spaced: string[];
   /** Vložené výřezy: PNG (z data URI) a velikost, v jaké se zobrazí. */
@@ -194,6 +196,18 @@ export async function extractRendered(page: Page): Promise<RenderedQuestion> {
         if (blank || tofu) missingGlyphs.push(ch);
       }
     }
+    const splitNumbers: string[] = [];
+    const numbers = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    for (let n = numbers.nextNode(); n; n = numbers.nextNode())
+      for (const m of (n.textContent ?? '').matchAll(
+        /(?<![\d,.])\d{1,3}(?:[ \u00a0]\d{3})+(?!\d)/g,
+      )) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const tops = Array.from(range.getClientRects()).map((r) => r.top);
+        if (Math.max(...tops) - Math.min(...tops) > 4) splitNumbers.push(m[0]);
+      }
     // Skrytý prvek (část společného výřezu jiného kontextu) nemá rozměry a nepočítá se.
     const children = Array.from(q.children).filter((e) => !(e as HTMLElement).hidden);
     let overlaps = 0;
@@ -232,6 +246,7 @@ export async function extractRendered(page: Page): Promise<RenderedQuestion> {
         .filter((e) => !e.closest('li.option') && !e.closest('.cols') && !e.closest('table'))
         .map((e) => ws(e.textContent ?? ''))
         .filter((t) => t !== ''),
+      splitNumbers,
       spaced: Array.from(q.querySelectorAll('p, li.option .text, .stem-part, .context'))
         .map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
         .filter((t) => t !== ''),

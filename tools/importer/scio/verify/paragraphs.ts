@@ -1,7 +1,12 @@
 import { LABEL_WORD, toTop } from './cropCheck';
 import type { Finding } from './checks';
 import type { Manifest } from './manifest';
-import { checkParagraphStarts, linesIn } from './paragraphCheck';
+import {
+  checkChoiceLabels,
+  checkNumberedItems,
+  checkParagraphStarts,
+  linesIn,
+} from './paragraphCheck';
 import type { PopplerDoc } from './poppler';
 
 type ManifestQuestion = Manifest['questions'][number];
@@ -36,12 +41,14 @@ export function paragraphStartFindings(
     ];
     let lines = linesIn(page, box, excluded);
     if (a.own) {
+      out.push(...checkChoiceLabels(lines, paragraphs, a.what));
       // Jen zadání: nad prvním návěštím možnosti, bez řádku s číslem otázky.
       const label = lines.find((l) => LABEL_WORD.test(l.words[0]!.text));
       if (label) lines = lines.filter((l) => l.y1 <= label.y0 + 0.5);
       lines = lines.filter((l) => l.text.trim() !== `${q.number}.`);
     }
     out.push(...checkParagraphStarts(lines, excluded, paragraphs, a.what));
+    out.push(...checkNumberedItems(lines, paragraphs, a.what));
   }
   return out;
 }
