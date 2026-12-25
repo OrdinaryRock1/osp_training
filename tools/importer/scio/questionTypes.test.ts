@@ -18,6 +18,7 @@ it('instrukce oddílu typ nedává a rozsahy se slučují', () => {
       context('b', 'group', 'porovnejte hodnoty výrazů'),
     ],
     questions: [
+      { number: 33, contextIds: ['a'] },
       { number: 34, contextIds: ['a'] },
       { number: 40, contextIds: ['a', 'b'] },
       { number: 41, contextIds: ['a', 'b'] },
@@ -25,7 +26,9 @@ it('instrukce oddílu typ nedává a rozsahy se slučují', () => {
   } as unknown as Structure;
   const types = typesByNumber(structure);
   expect(typeRanges(types)).toEqual([
-    { type: null, from: 34, to: 34 },
+    { type: null, from: 33, to: 33 },
+    // Určil uživatel, ne instrukce.
+    { type: 'grafy-a-tabulky', from: 34, to: 34 },
     { type: 'porovnavani-hodnot', from: 40, to: 41 },
   ]);
 });

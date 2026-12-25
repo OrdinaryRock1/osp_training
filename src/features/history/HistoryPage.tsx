@@ -183,6 +183,9 @@ function Row({ entry, onDelete }: { entry: HistoryEntry; onDelete: () => void })
           {MODE_LABELS[attempt.mode]}
           {part} · {formatDateTime(entry.finishedAt)}
         </p>
+        {entry.outdated && (
+          <p className="text-xs font-semibold text-warning-fg">Starší verze obsahu testu</p>
+        )}
         {note && <p className="text-xs text-muted">{note}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

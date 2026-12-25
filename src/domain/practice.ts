@@ -40,6 +40,7 @@ export function knownMistakes(entries: readonly HistoryEntry[]) {
   const skipped = new Set<string>();
   for (const e of [...entries].sort((a, b) => a.finishedAt - b.finishedAt))
     for (const q of e.questions) {
+      if (q.superseded) continue;
       const key = `${questionKey(q)}@${q.testContentVersion}`;
       if (q.outcome === 'correct' || q.outcome === 'wrong')
         answered.set(key, q.outcome === 'wrong');

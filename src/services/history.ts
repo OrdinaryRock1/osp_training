@@ -1,3 +1,4 @@
+import { hasRevision, isSameQuestion } from '../domain/contentRevisions';
 import {
   lockedTests,
   settleExpired,
@@ -31,6 +32,8 @@ export interface QuestionFact extends QuestionSource {
   outcome: Outcome | null;
   /** `null` = neměřeno. */
   ms: number | null;
+  /** Otázka se od pokusu změnila: nepočítá se do chybných otázek ani statistik. */
+  superseded: boolean;
 }
 
 export interface HistoryEntry {
@@ -41,6 +44,8 @@ export interface HistoryEntry {
   points: { thirds: number; max: number | null } | null;
   /** Podíl správných z vyhodnocených otázek; `null` = nevyhodnoceno. */
   score: { correct: number; total: number } | null;
+  /** Pokus vznikl ve starší verzi obsahu testu. */
+  outdated: boolean;
   /** Proč něco chybí (běžící pokus, klíč není k dispozici…). */
   note: string | null;
 }
@@ -61,7 +66,7 @@ export interface History {
  * otázkách uložené dřív.
  */
 export async function loadHistory(
-  { repository, loadKey, now }: EvaluationServices,
+  { repository, loadKey, now, revisions }: EvaluationServices,
   items: readonly CatalogItem[],
 ): Promise<History> {
   const list = await repository.listAttempts();
@@ -110,6 +115,7 @@ export async function loadHistory(
       await entryOf(attempt, loaded.responses, loaded.timings, stored, catalog, sourceFor, {
         repository,
         time,
+        revisions,
       }),
     );
   }
@@ -124,7 +130,15 @@ async function entryOf(
   stored: Awaited<ReturnType<EvaluationServices['repository']['loadResult']>>,
   catalog: ReadonlyMap<string, ValidCatalogItem>,
   sourceFor: (testId: string) => Promise<TestSource | string>,
-  { repository, time }: { repository: EvaluationServices['repository']; time: number },
+  {
+    repository,
+    time,
+    revisions,
+  }: {
+    repository: EvaluationServices['repository'];
+    time: number;
+    revisions: EvaluationServices['revisions'];
+  },
 ): Promise<HistoryEntry> {
   const selection = isSelectionMode(attempt.mode);
   const fresh = new Map<string, Outcome>();
@@ -132,14 +146,31 @@ async function entryOf(
   let thirds: number | null = null;
   let result = null;
 
-  if (selection) {
+  const current = catalog.get(attempt.testId)?.test;
+  const outdated = !selection && !!current && current.contentVersion !== attempt.testContentVersion;
+
+  if (
+    outdated &&
+    hasRevision(attempt.testId, attempt.testContentVersion, current.contentVersion, revisions)
+  ) {
+    // Jen nezměněné otázky a jen klíčem, kterým vznikl uložený výsledek. Nic se neukládá.
+    const source = await sourceFor(attempt.testId);
+    if (typeof source === 'string') note = source;
+    else if (!stored || stored.keyVersion === source.key.keyVersion) {
+      const sources = new Map([[attempt.testId, source]]);
+      for (const q of evaluateSelection(attempt, responses, sources, revisions).questions)
+        fresh.set(q.questionId, q.outcome);
+    }
+  } else if (outdated) {
+    note = 'Obsah testu se od pokusu změnil.';
+  } else if (selection) {
     const sources = new Map<string, TestSource>();
     for (const testId of testIdsOf(attempt)) {
       const source = await sourceFor(testId);
       if (typeof source === 'string') note = source;
       else sources.set(testId, source);
     }
-    const e = evaluateSelection(attempt, responses, sources);
+    const e = evaluateSelection(attempt, responses, sources, revisions);
     for (const q of e.questions) fresh.set(q.questionId, q.outcome);
     if (e.questions.length) result = toSelectionResult(attempt, e, time);
   } else {
@@ -169,13 +200,24 @@ async function entryOf(
     section.questions.map((q): QuestionFact => {
       const from = sourceOf(attempt, section, q);
       const test = catalog.get(from.testId)?.test;
-      const type =
-        test && test.contentVersion === from.testContentVersion
-          ? (flattenQuestions(test).find((f) => f.question.id === from.questionId)?.question
-              .topicId ?? null)
-          : null;
+      const same =
+        !!test &&
+        isSameQuestion(
+          from.testId,
+          from.testContentVersion,
+          test.contentVersion,
+          from.questionId,
+          revisions,
+        );
+      const type = same
+        ? (flattenQuestions(test).find((f) => f.question.id === from.questionId)?.question
+            .topicId ?? null)
+        : null;
       return {
         ...from,
+        // Nezměněná otázka ze starší verze se dál páruje s dnešní.
+        testContentVersion: same ? test.contentVersion : from.testContentVersion,
+        superseded: !!test && !same,
         type,
         outcome: fresh.get(q.questionId) ?? known.get(q.questionId) ?? null,
         ms: timings.get(q.questionId) ?? null,
@@ -184,9 +226,16 @@ async function entryOf(
   );
 
   const evaluated = questions.filter((q) => q.outcome !== null);
-  let score = evaluated.length
-    ? { correct: evaluated.filter((q) => q.outcome === 'correct').length, total: evaluated.length }
-    : null;
+  // U starší verze platí uložený součet, ne přepočet z nezměněných otázek.
+  let score =
+    outdated && stored
+      ? { correct: stored.total.correct, total: stored.total.total }
+      : evaluated.length
+        ? {
+            correct: evaluated.filter((q) => q.outcome === 'correct').length,
+            total: evaluated.length,
+          }
+        : null;
   let points: HistoryEntry['points'] = null;
   if (!selection) {
     // Výsledek uložený dřív (Fáze 4) má body i bez stavů po otázkách.
@@ -205,6 +254,7 @@ async function entryOf(
     questions,
     points,
     score,
+    outdated,
     // Poznámka má smysl jen tam, kde opravdu něco chybí.
     note: score && evaluated.length === questions.length ? null : note,
   };

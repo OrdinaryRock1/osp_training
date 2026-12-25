@@ -11,7 +11,7 @@ import {
   type QuestionResponse,
 } from '../../domain/attempt';
 import { isValid, questionImageUrl, type ValidCatalogItem } from '../../domain/catalogItem';
-import { percentCorrect, type QuestionReview } from '../../domain/evaluation';
+import { formatThirds, percentCorrect, type QuestionReview } from '../../domain/evaluation';
 import { useAttempts } from '../../hooks/useAttempts';
 import { useCatalog } from '../../hooks/useCatalog';
 import { useEvaluation } from '../../hooks/useEvaluation';
@@ -94,6 +94,7 @@ function Result({
 }: Props & { item: ValidCatalogItem | null; catalog: readonly ValidCatalogItem[] }) {
   const { evaluation: e, retry } = useEvaluation(attempt, responses, item, catalog);
   const timings = useTimings(attempt.id);
+  const selection = isSelectionMode(attempt.mode);
   const questions = attempt.sections.flatMap((s) =>
     s.questions.map((q) => ({ section: s, question: q })),
   );
@@ -108,6 +109,30 @@ function Result({
     };
   };
   if (!e) return <LoadingState label="Vyhodnocuji pokus…" />;
+  if (e.status === 'outdated')
+    return (
+      <>
+        <Panel title="Starší verze obsahu testu">
+          <p className="text-sm">
+            Tento pokus vznikl ve starší verzi testu. Od té doby se některé otázky změnily; ty se z
+            tohoto pokusu nezobrazují a nepočítají do chybných otázek ani statistik.
+          </p>
+          {e.stored ? (
+            <p className="mt-3 text-sm font-semibold">
+              Uložený výsledek: správně {e.stored.total.correct}, špatně {e.stored.total.wrong},
+              nezodpovězeno {e.stored.total.unanswered}, neúplné {e.stored.total.incomplete} z{' '}
+              {e.stored.total.total} úloh
+              {!selection && `, hrubé skóre ${formatThirds(e.stored.total.thirds)}`}.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm font-semibold">Výsledek tohoto pokusu nebyl uložen.</p>
+          )}
+        </Panel>
+        {e.evaluation && (
+          <QuestionReviewPanel questions={e.evaluation.questions} describe={describe} />
+        )}
+      </>
+    );
   if (e.status === 'ready' || e.status === 'selection')
     return (
       <>

@@ -9,6 +9,8 @@ export const QUESTION_TYPES = {
   'nezapadajici-cast': 'Část, která do textu nezapadá',
   'informace-z-textu': 'Informace z textu',
   'jeden-text': 'Otázky k jednomu textu',
+  // Určil uživatel pro úlohy 34–39, instrukce v PDF to neříká.
+  'grafy-a-tabulky': 'Grafy a tabulky',
   'dva-texty': 'Otázky ke dvěma textům',
   'porovnavani-hodnot': 'Porovnávání hodnot',
   'dostatecnost-tvrzeni': 'Dostatečnost tvrzení',

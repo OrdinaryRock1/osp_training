@@ -229,4 +229,5 @@ Počítají se při zobrazení (`src/services/history.ts`, `src/domain/statistic
 - Hlavní trend: jen `full_test`. „Opakovaný“ = o stejný test už byl dřívější pokus (celý test nebo oddíl, i zahozený).
 - Oddíly a typy: všechny dokončené pokusy kromě `wrong_answers`. „Jen první pokusy“ = první setkání s každou otázkou.
 - Typ s méně než 10 odpověďmi má „málo dat“ a nepatří mezi nejslabší. Chybějící hodnota je „–“ nebo „neměřeno“, nikdy nula.
+- Pokus ze starší verze obsahu zůstává v historii s uloženým součtem a v rozboru je označený. Změněné otázky se z něj nepočítají do chybných otázek, oddílů ani typů; nezměněné ano. Co se mezi verzemi změnilo, říká `src/domain/contentRevisions.ts`; bez záznamu se z takového pokusu nepočítá nic a klíč se kvůli němu nenačítá. Uložený výsledek se nikdy nepřepisuje.
 - Chybné otázky: poslední známý výsledek (správně/špatně) je špatně. Volitelně i nikdy nezodpovězené.

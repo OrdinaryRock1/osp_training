@@ -8,7 +8,10 @@ export const questionKey = (q: { testId: string; questionId: string }): string =
   `${q.testId}/${q.questionId}`;
 
 /** Pro každou otázku id pokusu, ve kterém ji uživatel dostal poprvé (i zahozeného). */
-export function firstExposure(attempts: readonly Attempt[]): Map<string, string> {
+export function firstExposure(
+  attempts: readonly Attempt[],
+  superseded: ReadonlySet<string> = new Set(),
+): Map<string, string> {
   const first = new Map<string, string>();
   for (const a of [...attempts].sort((x, y) => x.startedAt - y.startedAt))
     for (const s of a.sections) {
@@ -16,7 +19,8 @@ export function firstExposure(attempts: readonly Attempt[]): Map<string, string>
       if (s.startedAt === null) continue;
       for (const q of s.questions) {
         const key = questionKey(sourceOf(a, s, q));
-        if (!first.has(key)) first.set(key, a.id);
+        // Starší znění otázky se nepočítá jako setkání s dnešním.
+        if (!superseded.has(`${a.id}/${key}`) && !first.has(key)) first.set(key, a.id);
       }
     }
   return first;
@@ -87,11 +91,18 @@ export function statisticsFacts(
   attempts: readonly Attempt[],
   firstOnly: boolean,
 ): QuestionFact[] {
-  const first = firstExposure(attempts);
+  const superseded = new Set(
+    entries.flatMap((e) =>
+      e.questions.filter((q) => q.superseded).map((q) => `${e.attempt.id}/${questionKey(q)}`),
+    ),
+  );
+  const first = firstExposure(attempts, superseded);
   return entries
     .filter((e) => e.attempt.mode !== 'wrong_answers')
     .flatMap((e) =>
-      e.questions.filter((q) => !firstOnly || first.get(questionKey(q)) === e.attempt.id),
+      e.questions.filter(
+        (q) => !q.superseded && (!firstOnly || first.get(questionKey(q)) === e.attempt.id),
+      ),
     );
 }
 

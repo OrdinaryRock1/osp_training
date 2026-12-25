@@ -1467,3 +1467,27 @@ describe.skipIf(!hasTool || !existsSync(resolve('docs', 'OSP_2026-05_kveten_A.pd
     });
   },
 );
+
+describe.skipIf(!existsSync(resolve('docs', 'OSP_2025-01_leden.pdf')) || !hasTool)(
+  'chybějící společný text: leden 2025 bez opravy zdroje',
+  () => {
+    let report: VerifyReport;
+    let root: string;
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'osp-shared-'));
+      const pdfPath = resolve('docs', 'OSP_2025-01_leden.pdf');
+      const testId = 'osp-2025-01-leden';
+      const meta = { title: 't', source: 's', date: null, dateLabel: null, variant: null };
+      await bridgeTest({ pdfPath, testId, workRoot: root, meta, corrections: [] });
+      report = await verifyTest({ pdfPath, testId, workRoot: root, corrections: [] });
+    }, 600_000);
+    afterAll(() => rm(root, { recursive: true, force: true }));
+
+    it('jedinou REVIEW je úloha 39', () => {
+      const review = report.questions.filter((q) => q.status === 'REVIEW');
+      expect(review.map((q) => q.number)).toEqual([39]);
+      expect(review[0]!.findings.map((f) => f.check)).toContain('shared-text');
+      expect(report.summary).toMatchObject({ pass: 65, fail: 0 });
+    });
+  },
+);

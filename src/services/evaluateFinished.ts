@@ -1,3 +1,4 @@
+import { hasRevision, type ContentRevision } from '../domain/contentRevisions';
 import type { Repository } from '../data/db/repository';
 import type { AnswerKey } from '../domain/answerKey';
 import {
@@ -26,6 +27,8 @@ export interface EvaluationServices {
   repository: Repository;
   loadKey: (item: ValidCatalogItem) => Promise<AnswerKey>;
   now: () => number;
+  /** Jen pro testy; výchozí je `CONTENT_REVISIONS`. */
+  revisions?: readonly ContentRevision[];
 }
 
 export type FinishedEvaluation =
@@ -33,6 +36,8 @@ export type FinishedEvaluation =
   /** Běží jiný pokus téhož testu; klíč se kvůli němu nenačetl. */
   | { status: 'waiting'; runningId: string }
   | { status: 'failed'; message: string }
+  /** Pokus ze starší verze obsahu: uložený součet a rozbor jen nezměněných otázek. */
+  | { status: 'outdated'; stored: AttemptResult | null; evaluation: SelectionEvaluation | null }
   /** Výběr otázek z jednoho i více testů: bez bodů. */
   | { status: 'selection'; evaluation: SelectionEvaluation; saveError: string | null }
   | {
@@ -59,6 +64,8 @@ export async function evaluateFinished(
   const { repository, loadKey, now } = services;
   if (isSelectionMode(attempt.mode))
     return evaluateFinishedSelection(services, attempt, responses, catalog);
+  if (item && isSubmitted(attempt) && item.test.contentVersion !== attempt.testContentVersion)
+    return evaluateOutdated(services, attempt, responses, item);
   const test = item?.test ?? null;
   const reasons = evaluationBlockers(attempt, test);
   if (reasons.length || !item) return { status: 'not_available', reasons };
@@ -87,11 +94,12 @@ export async function evaluateFinished(
 }
 
 async function evaluateFinishedSelection(
-  { repository, loadKey, now }: EvaluationServices,
+  services: EvaluationServices,
   attempt: Attempt,
   responses: ReadonlyMap<string, QuestionResponse>,
   catalog: readonly ValidCatalogItem[],
 ): Promise<FinishedEvaluation> {
+  const { repository, loadKey, now } = services;
   if (!isSubmitted(attempt)) return { status: 'not_available', reasons: ['Pokus není odevzdaný.'] };
   const sources = new Map<string, TestSource>();
   const reasons: string[] = [];
@@ -117,7 +125,7 @@ async function evaluateFinishedSelection(
   } catch (error) {
     return { status: 'failed', message: text(error) };
   }
-  const evaluation = evaluateSelection(attempt, responses, sources);
+  const evaluation = evaluateSelection(attempt, responses, sources, services.revisions);
   if (evaluation.questions.length === 0)
     return {
       status: 'not_available',
@@ -128,5 +136,43 @@ async function evaluateFinishedSelection(
     return { status: 'selection', evaluation, saveError: null };
   } catch (error) {
     return { status: 'selection', evaluation, saveError: text(error) };
+  }
+}
+
+/** Uložený výsledek se jen čte; nic se nepřepisuje. */
+async function evaluateOutdated(
+  { repository, loadKey, now, revisions }: EvaluationServices,
+  attempt: Attempt,
+  responses: ReadonlyMap<string, QuestionResponse>,
+  item: ValidCatalogItem,
+): Promise<FinishedEvaluation> {
+  let stored: AttemptResult | null = null;
+  try {
+    stored = await repository.loadResult(attempt.id);
+  } catch {
+    // poškozený výsledek se jen neukáže
+  }
+  try {
+    const locked = lockedTests((await repository.listAttempts()).attempts, now());
+    const running = locked.get(attempt.testId);
+    if (running !== undefined) return { status: 'waiting', runningId: running };
+    if (
+      item.test.answerKey?.status !== 'verified' ||
+      !hasRevision(item.id, attempt.testContentVersion, item.test.contentVersion, revisions)
+    )
+      return { status: 'outdated', stored, evaluation: null };
+    const key = await loadKey(item);
+    // Jiný klíč než ten, kterým vznikl uložený výsledek: rozbor by s ním nesouhlasil.
+    if (!checkAnswerKey(item.test, key).usable || (stored && stored.keyVersion !== key.keyVersion))
+      return { status: 'outdated', stored, evaluation: null };
+    const sources = new Map([[item.id, { test: item.test, key }]]);
+    const evaluation = evaluateSelection(attempt, responses, sources, revisions);
+    return {
+      status: 'outdated',
+      stored,
+      evaluation: evaluation.questions.length ? evaluation : null,
+    };
+  } catch (error) {
+    return { status: 'failed', message: text(error) };
   }
 }

@@ -1,3 +1,4 @@
+import { isSameQuestion, type ContentRevision } from './contentRevisions';
 import { z } from 'zod';
 import { checkAnswerKey, type AnswerKey } from './answerKey';
 import {
@@ -227,6 +228,7 @@ export function evaluateSelection(
   attempt: Attempt,
   responses: ReadonlyMap<string, QuestionResponse>,
   sources: ReadonlyMap<string, TestSource>,
+  revisions?: readonly ContentRevision[],
 ): SelectionEvaluation {
   const questions: QuestionReview[] = [];
   const versions = new Set<string>();
@@ -236,7 +238,14 @@ export function evaluateSelection(
       const from = sourceOf(attempt, section, question);
       const found = sources.get(from.testId);
       const answer =
-        found && found.test.contentVersion === from.testContentVersion
+        found &&
+        isSameQuestion(
+          from.testId,
+          from.testContentVersion,
+          found.test.contentVersion,
+          from.questionId,
+          revisions,
+        )
           ? found.key.answers[from.questionId]
           : undefined;
       if (answer === undefined) {

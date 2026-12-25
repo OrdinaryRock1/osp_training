@@ -17,6 +17,17 @@ const RULES: ReadonlyArray<[QuestionTypeId, RegExp]> = [
   ['soubor-podminek', /na textu a na souboru podmínek/],
 ];
 
+/**
+ * Typy, které NEURČUJE instrukce v PDF, ale rozhodnutí uživatele (25. 12. 2026): úlohy 34–39 mají
+ * nad sebou jen pokyn oddílu a ve všech devíti testech jde o „grafy a tabulky“. Použije se jen
+ * tam, kde žádná skupinová instrukce typ neurčila.
+ */
+export const USER_ASSIGNED_TYPES: ReadonlyArray<{
+  from: number;
+  to: number;
+  type: QuestionTypeId;
+}> = [{ from: 34, to: 39, type: 'grafy-a-tabulky' }];
+
 /** `null` = instrukce neodpovídá právě jednomu typu. */
 export function typeOfInstruction(text: string): QuestionTypeId | null {
   const flat = text.replace(/\s+/g, ' ');
@@ -44,7 +55,11 @@ export function typesByNumber(
       const types = new Set(
         q.contextIds.filter((id) => groupTypes.has(id)).map((id) => groupTypes.get(id)!),
       );
-      return [q.number, types.size === 1 ? [...types][0]! : null];
+      const assigned =
+        types.size === 0
+          ? USER_ASSIGNED_TYPES.find((a) => q.number >= a.from && q.number <= a.to)?.type
+          : undefined;
+      return [q.number, types.size === 1 ? [...types][0]! : (assigned ?? null)];
     }),
   );
 }

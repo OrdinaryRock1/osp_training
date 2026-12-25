@@ -219,6 +219,14 @@ Veškerá pracovní data jsou v `tools/work/<test-id>/` (v `.gitignore`, nikdy v
 
 Publikace povoluje pouze seznam souborů (`test.json`, `questions/*`, `answer-key.json`, `explanations.json`) a výstup validuje stejnými schématy jako aplikace. Bez potvrzení zůstává klíč neověřený a aplikace jej nesmí použít k hodnocení.
 
+### Opravy chyb zdroje
+
+`tools/importer/scio/sourceCorrections.ts` obsahuje výjimky pro chyby v samotných PDF: test, SHA-256 souboru, otázka, otázka se stejným společným textem a důvod. Obecné pravidlo rozsahů se nemění a do obrázků se nic nepřepisuje.
+
+- **Leden 2025, č. 39:** nadpis uvádí „TEXT K ÚLOHÁM 37 AŽ 38“, ale č. 39 se ptá na stejné lodě a bez tabulky ji nelze vyřešit. Obrázek č. 39 má text i tabulku, nadpis zůstal beze změny.
+
+`scio:verify` dává REVIEW (`shared-text`) každé úloze 24–39 a 60–66, která v obrázku nemá žádný společný text.
+
 ### Validátor obsahu
 
 `npm run validate:content` (součást `npm run build`) ověří `public/tests` stejnými schématy: platnost katalogu a definic, existenci a bezpečnost cest, konzistenci klíče a definice, přítomnost obrázků a **absenci zakázaných souborů** (PDF, `*.draft.json`, kontrolní sestavy, potvrzení, cokoli mimo seznam). Selhání zastaví build.
@@ -293,6 +301,8 @@ UI ukazuje správné, špatné, nezodpovězené a neúplné úlohy, podíl sprá
 ## 8. Statistiky
 
 Pravidla jsou v `docs/DATABASE.md`, oddíl 9. Typ úlohy (`topicId`) vzniká příkazem `npm run importer -- publish-types <test-id>` z instrukce skupiny v PDF (`tools/importer/scio/questionTypes.ts`), ne z obsahu úlohy, a nemění `contentVersion`.
+
+**Výjimka:** typ „grafy a tabulky“ (`grafy-a-tabulky`) u úloh 34–39 **neurčuje instrukce v PDF, ale rozhodnutí uživatele** (25. 12. 2026). Nad těmito úlohami je jen pokyn oddílu. Pravidlo je v `USER_ASSIGNED_TYPES` a použije se jen tam, kde žádná skupinová instrukce typ neurčila.
 
 Čas na otázku se přičítá jen, když je otázka zobrazená a dokument viditelný; mezera delší než 2 s (uspání) se nepočítá. Zapisuje se každých 5 s a při ukončení oddílu.
 

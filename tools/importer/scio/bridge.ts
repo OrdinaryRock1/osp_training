@@ -26,6 +26,7 @@ import {
   type RenderGroup,
 } from './outputs';
 import { analyzeStructure, type Paragraph, type ReviewReason } from './structure';
+import type { SourceCorrection } from './sourceCorrections';
 import { snapshot } from './verify/dom';
 import { unevenGlyphs, type GlyphImage } from './verify/glyphWeight';
 import type { CropRef, Manifest } from './verify/manifest';
@@ -35,6 +36,8 @@ export interface BridgeOptions {
   pdfPath: string;
   testId: string;
   workRoot: string;
+  /** Jen pro testy: opravy zdroje místo výchozího seznamu. */
+  corrections?: readonly SourceCorrection[];
   meta: {
     title: string;
     source: string;
@@ -105,7 +108,7 @@ export async function bridgeTest(options: BridgeOptions): Promise<BridgeResult> 
   const { pdfPath, testId } = options;
   const pdfBytes = await readFile(pdfPath);
   const layout = await extractLayout(new Uint8Array(pdfBytes), pdfPath);
-  const structure = analyzeStructure(layout);
+  const structure = analyzeStructure(layout, options.corrections);
   const source = { fileName: pdfPath, sha256: layout.source.sha256, pages: layout.source.pages };
   const clean = buildClean(structure, source, testId);
 

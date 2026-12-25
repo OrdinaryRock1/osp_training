@@ -13,6 +13,7 @@ import { groupStats, statisticsFacts, trend, weakest } from '../domain/statistic
 import type { OptionLabel, TestDefinition } from '../domain/testDefinition';
 import { makeLocks, makeScoredTest, makeTimedKey } from '../test/fixtures';
 import { clearHistory } from './deleteData';
+import { evaluateFinished } from './evaluateFinished';
 import { loadHistory } from './history';
 
 /** Dva SYNTETICKÉ testy se stejnými id otázek (tak jako skutečné testy). */
@@ -294,4 +295,82 @@ it('smazání historie smaže i vypršelý neotevřený pokus, rozpracované nec
   await repository.createAttempt(full('live', TESTS[1]));
   await clearHistory({ repository, locks: makeLocks(), now: () => clock });
   expect((await repository.listAttempts()).attempts.map((a) => a.id)).toEqual(['live']);
+});
+
+describe('pokus ze starší verze obsahu', () => {
+  const revisions = [{ testId: 'synthetic-timed', from: 'v1', to: 'v2', changed: ['tq-5'] }];
+  const newer = TESTS.map((t, i) => (i === 0 ? { ...t, contentVersion: 'v2' } : t));
+  const newerItems = items.map((item, i) => ({ ...item, test: newer[i]! })) as CatalogItem[];
+  const after = () => {
+    loadKey.mockImplementation(async (item) =>
+      makeTimedKey({ testId: item.id, testContentVersion: item.test.contentVersion }),
+    );
+    return loadHistory({ ...services(), revisions }, newerItems);
+  };
+  const wrong = (entries: Awaited<ReturnType<typeof after>>['entries']) =>
+    mistakeQuestions(questionPool(newerItems as ValidCatalogItem[]), entries, false).map(
+      (q) => q.source.questionId,
+    );
+  // tq-1 a tq-5 špatně, ostatní správně.
+  const played = () => play(full('a1'), { ...RIGHT, 'tq-1': { g1: 'D' }, 'tq-5': { g1: 'D' } });
+
+  it.each([
+    ['se stavy po otázkách', false],
+    ['jen se součtem (Fáze 4)', true],
+  ])('uložený výsledek %s zůstává a změněná otázka se nepočítá', async (_, oldShape) => {
+    await played();
+    await history();
+    const full1 = (await repository.loadResult('a1'))!;
+    if (oldShape) {
+      // Fáze 4 stavy po otázkách neukládala.
+      const bare = { ...full1 };
+      delete bare.outcomes;
+      await repository.deleteAttempt('a1');
+      await played();
+      await repository.saveResult(bare);
+    }
+    const stored = await repository.loadResult('a1');
+    const h = await after();
+    const [entry] = h.entries;
+    expect(entry).toMatchObject({
+      outdated: true,
+      points: { thirds: stored!.total.thirds },
+      score: { correct: 3, total: 5 },
+    });
+    expect(wrong(h.entries)).toEqual(['tq-1']);
+    const facts = statisticsFacts(h.entries, h.attempts, false);
+    expect(facts.map((q) => q.questionId)).toEqual(['tq-1', 'tq-2', 'tq-3', 'tq-4']);
+    expect(facts[0]).toMatchObject({ type: 'doplnovani', testContentVersion: 'v2' });
+    expect(await repository.loadResult('a1')).toEqual(stored);
+  });
+
+  it('rozbor ukáže uložený součet a jen nezměněné otázky', async () => {
+    await played();
+    await history();
+    const loaded = (await repository.loadAttempt('a1'))!;
+    loadKey.mockImplementation(async (item) =>
+      makeTimedKey({ testId: item.id, testContentVersion: item.test.contentVersion }),
+    );
+    const e = await evaluateFinished(
+      { ...services(), revisions },
+      loaded.attempt,
+      loaded.responses,
+      newerItems[0] as ValidCatalogItem,
+    );
+    expect(e).toMatchObject({ status: 'outdated', stored: { total: { total: 5, correct: 3 } } });
+    expect(e.status === 'outdated' && e.evaluation!.questions.map((q) => q.questionId)).toEqual([
+      'tq-1',
+      'tq-2',
+      'tq-3',
+      'tq-4',
+    ]);
+  });
+
+  it('bez záznamu o vydání se nic nedopočítá, uložený součet zůstane', async () => {
+    await played();
+    await history();
+    const h = await loadHistory({ ...services(), revisions: [] }, newerItems);
+    expect(h.entries[0]).toMatchObject({ outdated: true, score: { correct: 3, total: 5 } });
+    expect(statisticsFacts(h.entries, h.attempts, false)).toEqual([]);
+  });
 });
