@@ -1,11 +1,23 @@
 import type { Repository } from '../data/db/repository';
 import type { AnswerKey } from '../domain/answerKey';
-import { lockedTests, testIdsOf, type Attempt, type QuestionResponse } from '../domain/attempt';
+import {
+  isSelectionMode,
+  lockedTests,
+  testIdsOf,
+  type Attempt,
+  type QuestionResponse,
+} from '../domain/attempt';
+import { checkAnswerKey } from '../domain/answerKey';
 import type { ValidCatalogItem } from '../domain/catalogItem';
 import {
   evaluateAttempt,
+  evaluateSelection,
   evaluationBlockers,
+  isSubmitted,
   toResult,
+  toSelectionResult,
+  type SelectionEvaluation,
+  type TestSource,
   type AttemptResult,
   type Evaluation,
 } from '../domain/evaluation';
@@ -21,6 +33,8 @@ export type FinishedEvaluation =
   /** Běží jiný pokus téhož testu; klíč se kvůli němu nenačetl. */
   | { status: 'waiting'; runningId: string }
   | { status: 'failed'; message: string }
+  /** Výběr otázek z jednoho i více testů: bez bodů. */
+  | { status: 'selection'; evaluation: SelectionEvaluation; saveError: string | null }
   | {
       status: 'ready';
       evaluation: Evaluation;
@@ -36,11 +50,15 @@ const text = (error: unknown) => (error instanceof Error ? error.message : Strin
  * ostatní sedí a neběží (ani není v pauze) jiný pokus téhož testu.
  */
 export async function evaluateFinished(
-  { repository, loadKey, now }: EvaluationServices,
+  services: EvaluationServices,
   attempt: Attempt,
   responses: ReadonlyMap<string, QuestionResponse>,
   item: ValidCatalogItem | null,
+  catalog: readonly ValidCatalogItem[] = [],
 ): Promise<FinishedEvaluation> {
+  const { repository, loadKey, now } = services;
+  if (isSelectionMode(attempt.mode))
+    return evaluateFinishedSelection(services, attempt, responses, catalog);
   const test = item?.test ?? null;
   const reasons = evaluationBlockers(attempt, test);
   if (reasons.length || !item) return { status: 'not_available', reasons };
@@ -65,5 +83,48 @@ export async function evaluateFinished(
     return { status: 'ready', evaluation, result, saveError: null };
   } catch (error) {
     return { status: 'ready', evaluation, result: null, saveError: text(error) };
+  }
+}
+
+async function evaluateFinishedSelection(
+  { repository, loadKey, now }: EvaluationServices,
+  attempt: Attempt,
+  responses: ReadonlyMap<string, QuestionResponse>,
+  catalog: readonly ValidCatalogItem[],
+): Promise<FinishedEvaluation> {
+  if (!isSubmitted(attempt)) return { status: 'not_available', reasons: ['Pokus není odevzdaný.'] };
+  const sources = new Map<string, TestSource>();
+  const reasons: string[] = [];
+  try {
+    const locked = lockedTests((await repository.listAttempts()).attempts, now());
+    const running = testIdsOf(attempt)
+      .map((id) => locked.get(id))
+      .find((id) => id !== undefined);
+    if (running) return { status: 'waiting', runningId: running };
+    for (const testId of testIdsOf(attempt)) {
+      const item = catalog.find((i) => i.id === testId);
+      if (!item || item.test.answerKey?.status !== 'verified') {
+        reasons.push(`Test „${testId}“ nebo jeho ověřený klíč není k dispozici.`);
+        continue;
+      }
+      const key = await loadKey(item);
+      const check = checkAnswerKey(item.test, key);
+      if (check.usable) sources.set(testId, { test: item.test, key });
+      else reasons.push(...check.reasons);
+    }
+  } catch (error) {
+    return { status: 'failed', message: text(error) };
+  }
+  const evaluation = evaluateSelection(attempt, responses, sources);
+  if (evaluation.questions.length === 0)
+    return {
+      status: 'not_available',
+      reasons: reasons.length ? reasons : ['Testy se od pokusu změnily.'],
+    };
+  try {
+    await repository.saveResult(toSelectionResult(attempt, evaluation, now()));
+    return { status: 'selection', evaluation, saveError: null };
+  } catch (error) {
+    return { status: 'selection', evaluation, saveError: text(error) };
   }
 }

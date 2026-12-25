@@ -186,7 +186,7 @@ it('prošlý pokus je ve výsledcích, i když ho po vypršení nikdo neotevřel
   );
   clock += 3_600_000;
   open('/vysledky');
-  expect(await screen.findByRole('link', { name: 'Zobrazit' })).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Rozbor' })).toBeInTheDocument();
 });
 
 it('odchod s neuloženou odpovědí se zeptá; po uložení odejde bez ptaní', async () => {

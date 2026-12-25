@@ -28,3 +28,15 @@ export const formatDateTime = (ms: number): string => dateTime.format(ms);
 
 export const pluralAttempts = (count: number): string =>
   `${count} ${count === 1 ? 'pokus' : count >= 2 && count <= 4 ? 'pokusy' : 'pokusů'}`;
+
+const percentFormat = new Intl.NumberFormat('cs', { maximumFractionDigits: 1 });
+export const formatPercent = (value: number | null): string =>
+  value === null ? '–' : `${percentFormat.format(value)} %`;
+
+/** Čas na otázku; `null` = neměřeno (nikdy nula). */
+export function formatDuration(ms: number | null): string {
+  if (ms === null) return 'neměřeno';
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 1) return 'méně než 1 s';
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}

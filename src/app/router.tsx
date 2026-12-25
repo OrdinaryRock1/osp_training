@@ -7,7 +7,8 @@ import { TestDetailPage } from '../features/catalog/TestDetailPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { AttemptPage } from '../features/exam/AttemptPage';
 import { TestPage } from '../features/exam/TestPage';
-import { ResultsPage } from '../features/review/ResultsPage';
+import { HistoryPage } from '../features/history/HistoryPage';
+import { PracticePage } from '../features/practice/PracticePage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 
 function RouteError() {
@@ -61,7 +62,8 @@ export const routes: RouteObject[] = [
       { path: 'katalog/:testId', element: <TestDetailPage /> },
       { path: 'test', element: <TestPage /> },
       { path: 'pokus/:attemptId', element: <AttemptPage /> },
-      { path: 'vysledky', element: <ResultsPage /> },
+      { path: 'vysledky', element: <HistoryPage /> },
+      { path: 'procvicovani', element: <PracticePage /> },
       { path: 'nastaveni', element: <SettingsPage /> },
       ...devRoutes,
       { path: '*', element: <NotFoundPage /> },

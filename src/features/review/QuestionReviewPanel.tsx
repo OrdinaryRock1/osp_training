@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import { Button, EmptyState, Panel } from '../../components/ui';
-import { questionImageUrl, type ValidCatalogItem } from '../../domain/catalogItem';
 import {
   matchesFilter,
-  type Evaluation,
   type GroupReview,
   type Outcome,
   type QuestionReview,
@@ -36,16 +34,17 @@ const FILTERS: Array<{ id: ReviewFilter; label: string }> = [
 
 /** Rozbor po úlohách. Nic neukládá a pokus nemění. */
 export function QuestionReviewPanel({
-  evaluation,
-  item,
+  questions,
+  describe,
 }: {
-  evaluation: Evaluation;
-  item: ValidCatalogItem;
+  questions: QuestionReview[];
+  /** Obrázek, popis (oddíl nebo test) a naměřený čas jedné úlohy. */
+  describe: (question: QuestionReview) => { src: string; label: string; time: string };
 }) {
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const shown = evaluation.questions.filter((q) => matchesFilter(q, filter));
+  const shown = questions.filter((q) => matchesFilter(q, filter));
   const index = Math.max(
     0,
     shown.findIndex((q) => q.questionId === currentId),
@@ -64,7 +63,7 @@ export function QuestionReviewPanel({
             aria-pressed={filter === f.id}
             onClick={() => setFilter(f.id)}
           >
-            {f.label} ({evaluation.questions.filter((q) => matchesFilter(q, f.id)).length})
+            {f.label} ({questions.filter((q) => matchesFilter(q, f.id)).length})
           </Button>
         ))}
       </div>
@@ -104,15 +103,7 @@ export function QuestionReviewPanel({
           <p className="mt-3 text-xs text-muted">
             ✓ správně · ✗ špatně · – nezodpovězeno · … neúplné · ★ k návratu
           </p>
-          <Detail
-            question={question}
-            section={
-              evaluation.sections.find((s) => s.sectionId === question.sectionId)?.title ?? ''
-            }
-            src={questionImageUrl(item, question.questionId) ?? ''}
-            zoom={zoom}
-            onZoom={setZoom}
-          />
+          <Detail question={question} {...describe(question)} zoom={zoom} onZoom={setZoom} />
           <div className="mt-4 flex justify-between gap-2">
             <Button disabled={index === 0} onClick={() => go(-1)}>
               ← Předchozí
@@ -129,13 +120,15 @@ export function QuestionReviewPanel({
 
 function Detail({
   question,
-  section,
+  label,
+  time,
   src,
   zoom,
   onZoom,
 }: {
   question: QuestionReview;
-  section: string;
+  label: string;
+  time: string;
   src: string;
   zoom: number;
   onZoom: (zoom: number) => void;
@@ -149,7 +142,7 @@ function Detail({
             Úloha {question.number}
           </h3>
           <p className="text-sm text-muted">
-            {section}
+            {label} · čas: {time}
             {question.marked && ' · ★ označená k návratu'}
           </p>
         </div>

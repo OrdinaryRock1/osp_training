@@ -1,13 +1,17 @@
+import { useState } from 'react';
 import { PageContainer } from '../../components/layout/PageContainer';
 import { ThemeSwitcher } from '../../components/layout/ThemeSwitcher';
 import { Panel } from '../../components/ui';
-import { BackupPanel } from '../backup/BackupPanel';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useTheme } from '../../hooks/useTheme';
+import { BackupPanel } from '../backup/BackupPanel';
+import { ResetPanel } from '../history/ResetPanel';
 
 export function SettingsPage() {
   usePageTitle('Nastavení');
   const { saveError } = useTheme();
+  // Po resetu se panel zálohy načte znovu.
+  const [round, setRound] = useState(0);
   return (
     <PageContainer title="Nastavení">
       <Panel title="Vzhled">
@@ -21,13 +25,12 @@ export function SettingsPage() {
           </p>
         )}
       </Panel>
-      <BackupPanel />
-      <Panel title="Lokální data">
-        <p className="text-sm text-muted">
-          Pokusy, odpovědi a nastavení se ukládají jen v tomto prohlížeči (IndexedDB). Žádná data se
-          neodesílají.
-        </p>
-      </Panel>
+      <p className="text-sm text-muted">
+        Pokusy, odpovědi a nastavení se ukládají jen v tomto prohlížeči (IndexedDB). Žádná data se
+        neodesílají.
+      </p>
+      <BackupPanel key={round} />
+      <ResetPanel onDone={() => setRound((n) => n + 1)} />
     </PageContainer>
   );
 }

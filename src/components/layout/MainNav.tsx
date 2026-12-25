@@ -5,6 +5,7 @@ export const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/katalog', label: 'Katalog', end: false },
   { to: '/test', label: 'Test', end: false },
+  { to: '/procvicovani', label: 'Procvičit', end: false },
   { to: '/vysledky', label: 'Výsledky', end: false },
   { to: '/nastaveni', label: 'Nastavení', end: false },
 ] as const;

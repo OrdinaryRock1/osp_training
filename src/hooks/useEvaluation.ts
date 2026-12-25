@@ -9,19 +9,20 @@ export function useEvaluation(
   attempt: Attempt,
   responses: ReadonlyMap<string, QuestionResponse>,
   item: ValidCatalogItem | null,
+  catalog: readonly ValidCatalogItem[],
 ) {
   const services = useServices();
   const [round, setRound] = useState(0);
   const [done, setDone] = useState<{ round: number; value: FinishedEvaluation } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void evaluateFinished(services, attempt, responses, item).then((value) => {
+    void evaluateFinished(services, attempt, responses, item, catalog).then((value) => {
       if (!cancelled) setDone({ round, value });
     });
     return () => {
       cancelled = true;
     };
-  }, [services, attempt, responses, item, round]);
+  }, [services, attempt, responses, item, catalog, round]);
   const retry = useCallback(() => setRound((n) => n + 1), []);
   return { evaluation: done?.round === round ? done.value : null, retry };
 }
