@@ -43,10 +43,12 @@ function HistoryPanel() {
     );
 
   const { entries } = state;
-  const tests = new Map(entries.map((e) => [e.attempt.testId, e.attempt.testTitle]));
+  // Výběr otázek patří ke každému testu, ze kterého nějakou obsahuje.
+  const tests = new Map(entries.flatMap((e) => e.questions.map((q) => [q.testId, q.testTitle])));
   const modes = new Set(entries.map((e) => e.attempt.mode));
   const shown = entries.filter(
-    (e) => (!test || e.attempt.testId === test) && (!mode || e.attempt.mode === mode),
+    (e) =>
+      (!test || e.questions.some((q) => q.testId === test)) && (!mode || e.attempt.mode === mode),
   );
   const finishedOrAbandoned = state.attempts.some((a) => a.status !== 'in_progress');
 

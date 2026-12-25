@@ -80,6 +80,9 @@ export async function loadHistory(
         if (!item) return 'Test není dostupný.';
         if (item.test.answerKey?.status !== 'verified') return 'Ověřený klíč není k dispozici.';
         try {
+          // Pokus mohl začít během načítání ostatních klíčů.
+          const running = lockedTests((await repository.listAttempts()).attempts, now());
+          if (running.has(testId)) return 'Běží pokus s otázkami z tohoto testu.';
           const key = await loadKey(item);
           const check = checkAnswerKey(item.test, key);
           return check.usable ? { test: item.test, key } : check.reasons.join(' ');

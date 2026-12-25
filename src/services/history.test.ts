@@ -11,7 +11,8 @@ import type { CatalogItem, ValidCatalogItem } from '../domain/catalogItem';
 import { knownMistakes, mistakeQuestions, questionPool, sample } from '../domain/practice';
 import { groupStats, statisticsFacts, trend, weakest } from '../domain/statistics';
 import type { OptionLabel, TestDefinition } from '../domain/testDefinition';
-import { makeScoredTest, makeTimedKey } from '../test/fixtures';
+import { makeLocks, makeScoredTest, makeTimedKey } from '../test/fixtures';
+import { clearHistory } from './deleteData';
 import { loadHistory } from './history';
 
 /** Dva SYNTETICKÉ testy se stejnými id otázek (tak jako skutečné testy). */
@@ -218,4 +219,79 @@ it('náhodný výběr má žádaný počet, bez opakování a v původním pořa
   expect(new Set(picked).size).toBe(4);
   expect(picked).toEqual([...picked].sort());
   expect(sample(pool, 99, Math.random)).toEqual(pool);
+});
+
+it('náhodný výběr před prvním celým testem z něj nedělá opakovaný pokus', async () => {
+  const pool = questionPool(items as ValidCatalogItem[]);
+  await play(
+    createSelectionAttempt([pool[0]!], {
+      id: 'r1',
+      mode: 'random_practice',
+      title: 'Náhodný výběr',
+      now: clock,
+    }),
+    {},
+  );
+  await play(full('a1'), RIGHT);
+  const h = await history();
+  expect(trend(h.entries, h.attempts, true)).toMatchObject([{ attemptId: 'a1', repeated: false }]);
+});
+
+it('částečný výsledek smíšeného výběru se doplní a úplný se už nepřepíše', async () => {
+  const pool = questionPool(items as ValidCatalogItem[]);
+  const mixed = createSelectionAttempt([pool[0]!, pool[5]!], {
+    id: 'm1',
+    mode: 'random_practice',
+    title: 'Náhodný výběr',
+    now: clock,
+  });
+  await play(mixed, { 'p-1': { g1: 'A' }, 'p-2': { g1: 'A' } });
+  const block = createSelectionAttempt([pool[5]!], {
+    id: 'run',
+    mode: 'random_practice',
+    title: 'Náhodný výběr',
+    now: clock,
+  });
+  const outcomes = async () => (await repository.loadResult('m1'))?.outcomes?.length;
+
+  await repository.createAttempt(block);
+  await history();
+  expect(await outcomes()).toBe(1);
+  await repository.abandonAttempt('run', clock + 1);
+  await history();
+  expect(await outcomes()).toBe(2);
+  await repository.createAttempt({ ...block, id: 'run2' });
+  await history();
+  expect(await outcomes()).toBe(2);
+});
+
+it('klíč se nenačte ani pro pokus, který začal během načítání', async () => {
+  await play(full('a1'), RIGHT);
+  await play(full('b1', TESTS[1]), RIGHT);
+  const pool = questionPool(items as ValidCatalogItem[]);
+  loadKey.mockImplementation(async (item) => {
+    // Během prvního klíče uživatel spustí výběr z obou testů.
+    if (loadKey.mock.calls.length === 1)
+      await repository.createAttempt(
+        createSelectionAttempt([pool[0]!, pool[5]!], {
+          id: 'run',
+          mode: 'random_practice',
+          title: 'Náhodný výběr',
+          now: clock,
+        }),
+      );
+    return makeTimedKey({ testId: item.id });
+  });
+  await history();
+  expect(loadKey).toHaveBeenCalledTimes(1);
+});
+
+it('smazání historie smaže i vypršelý neotevřený pokus, rozpracované nechá', async () => {
+  await repository.createAttempt(
+    createAttempt(TESTS[0]!, { id: 'old', mode: 'section', sectionId: 'verbal', now: clock }),
+  );
+  clock += 3_600_000;
+  await repository.createAttempt(full('live', TESTS[1]));
+  await clearHistory({ repository, locks: makeLocks(), now: () => clock });
+  expect((await repository.listAttempts()).attempts.map((a) => a.id)).toEqual(['live']);
 });

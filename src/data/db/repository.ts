@@ -90,7 +90,7 @@ export interface Repository {
   /** Smaže pokus s odpověďmi, časy a výsledkem. */
   deleteAttempt(id: string): Promise<void>;
   /** Smaže všechny dokončené a zahozené pokusy; rozpracované a nastavení zůstanou. */
-  clearHistory(): Promise<void>;
+  clearHistory(now: number): Promise<void>;
   /** Úplný reset: všechna uživatelská data včetně nastavení. */
   resetAll(): Promise<void>;
   loadBackupMarker(): Promise<BackupMarker | null>;
@@ -263,13 +263,13 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
       await run(await stores(...DATA_STORES), 'readwrite', (tx) => removeAttempt(tx, id));
     },
 
-    clearHistory: async () => {
+    clearHistory: async (now) => {
       await run(await stores(...DATA_STORES), 'readwrite', async (tx) => {
         const rows: unknown[] = await asPromise(tx.objectStore('attempts').getAll());
         for (const raw of rows) {
           const parsed = parseAttempt(raw);
           // Poškozený záznam se tady nemaže, o něm uživatel v seznamu neví.
-          if (parsed.ok && parsed.data.status !== 'in_progress')
+          if (parsed.ok && settleExpired(parsed.data, now).status !== 'in_progress')
             await removeAttempt(tx, parsed.data.id);
         }
       });
@@ -395,14 +395,15 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
           throw new StorageError('write-failed', 'Výsledek nepatří k odevzdanému pokusu.');
         const store = tx.objectStore('results');
         const old = parseAttemptResult(await asPromise(store.get(result.attemptId)));
-        if (
-          old.ok &&
-          old.data.keyVersion === result.keyVersion &&
-          old.data.scoringVersion === result.scoringVersion &&
-          // Starší výsledek bez stavů po otázkách (nebo jen s částí) se doplní.
-          (old.data.outcomes?.length ?? 0) >= (result.outcomes?.length ?? 0)
-        )
-          return old.data;
+        if (old.ok) {
+          // Starší výsledek bez stavů po otázkách (nebo jen s částí) se doplní. Částečný (klíč
+          // některého testu teď nejde načíst) úplnější nikdy nepřepíše.
+          const extra = (result.outcomes?.length ?? 0) - (old.data.outcomes?.length ?? 0);
+          const sameRules =
+            old.data.keyVersion === result.keyVersion &&
+            old.data.scoringVersion === result.scoringVersion;
+          if (extra < 0 || (extra === 0 && sameRules)) return old.data;
+        }
         await asPromise(store.put(attemptResultSchema.parse(result)));
         return result;
       }),

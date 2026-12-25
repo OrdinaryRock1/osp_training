@@ -1,4 +1,4 @@
-import { sourceOf, type Attempt } from './attempt';
+import { isSelectionMode, sourceOf, type Attempt } from './attempt';
 import type { HistoryEntry, QuestionFact } from '../services/history';
 
 /** Pod tímto počtem odpovědí se u typu píše „málo dat“. */
@@ -22,9 +22,16 @@ export function firstExposure(attempts: readonly Attempt[]): Map<string, string>
   return first;
 }
 
-/** Opakovaný pokus = některou jeho otázku už uživatel dostal v dřívějším pokusu. */
-export const isRepeated = (e: HistoryEntry, first: ReadonlyMap<string, string>): boolean =>
-  e.questions.some((q) => (first.get(questionKey(q)) ?? e.attempt.id) !== e.attempt.id);
+/**
+ * Pro každý test id prvního pokusu o něj (celého testu nebo oddílu, i zahozeného). Výběry otázek se
+ * nepočítají: opakovaný je jen pokus stejného testu.
+ */
+export function firstTestAttempt(attempts: readonly Attempt[]): Map<string, string> {
+  const first = new Map<string, string>();
+  for (const a of [...attempts].sort((x, y) => x.startedAt - y.startedAt))
+    if (!isSelectionMode(a.mode) && !first.has(a.testId)) first.set(a.testId, a.id);
+  return first;
+}
 
 export interface TrendPoint {
   attemptId: string;
@@ -42,14 +49,14 @@ export function trend(
   attempts: readonly Attempt[],
   firstOnly: boolean,
 ): TrendPoint[] {
-  const first = firstExposure(attempts);
+  const first = firstTestAttempt(attempts);
   return entries
     .filter((e) => e.attempt.mode === 'full_test')
     .map((e) => ({
       attemptId: e.attempt.id,
       testTitle: e.attempt.testTitle,
       finishedAt: e.finishedAt,
-      repeated: isRepeated(e, first),
+      repeated: first.get(e.attempt.testId) !== e.attempt.id,
       points: e.points ? e.points.thirds / 3 : null,
       percent: e.score ? (100 * e.score.correct) / e.score.total : null,
     }))

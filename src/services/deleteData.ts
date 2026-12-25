@@ -1,9 +1,11 @@
 import type { Repository } from '../data/db/repository';
+import { settleExpired } from '../domain/attempt';
 import { attemptLockName, withFreeLocks, type LockApi } from './locks';
 
 interface Services {
   repository: Repository;
   locks: LockApi | null;
+  now: () => number;
 }
 
 const busy = 'Pokus je otevřený v jiné záložce. Zavřete ji a zkuste to znovu.';
@@ -16,16 +18,17 @@ async function guarded(locks: LockApi | null, ids: string[], job: () => Promise<
 export const deleteAttempt = ({ repository, locks }: Services, id: string) =>
   guarded(locks, [id], () => repository.deleteAttempt(id));
 
-export async function clearHistory({ repository, locks }: Services) {
+export async function clearHistory({ repository, locks, now }: Services) {
+  const time = now();
   const { attempts } = await repository.listAttempts();
   await guarded(
     locks,
-    attempts.filter((a) => a.status !== 'in_progress').map((a) => a.id),
-    () => repository.clearHistory(),
+    attempts.filter((a) => settleExpired(a, time).status !== 'in_progress').map((a) => a.id),
+    () => repository.clearHistory(time),
   );
 }
 
-export async function resetAll({ repository, locks }: Services) {
+export async function resetAll({ repository, locks }: Omit<Services, 'now'>) {
   const { attempts } = await repository.listAttempts();
   await guarded(
     locks,

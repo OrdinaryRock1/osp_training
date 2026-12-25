@@ -204,7 +204,7 @@ describe('sloučení a nahrazení', () => {
 describe('mazání', () => {
   it('jeden pokus, historie a úplný reset jsou oddělené', async () => {
     const r = await filled();
-    await r.clearHistory();
+    await r.clearHistory(Date.now());
     expect((await r.listAttempts()).attempts.map((a) => a.id)).toEqual(['running']);
     expect((await r.loadSettings())?.theme).toBe('dark');
     await r.deleteAttempt('running');

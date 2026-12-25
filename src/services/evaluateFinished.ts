@@ -107,6 +107,8 @@ async function evaluateFinishedSelection(
         reasons.push(`Test „${testId}“ nebo jeho ověřený klíč není k dispozici.`);
         continue;
       }
+      const fresh = lockedTests((await repository.listAttempts()).attempts, now()).get(testId);
+      if (fresh !== undefined) return { status: 'waiting', runningId: fresh };
       const key = await loadKey(item);
       const check = checkAnswerKey(item.test, key);
       if (check.usable) sources.set(testId, { test: item.test, key });
