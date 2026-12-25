@@ -4,3 +4,5 @@ package-lock.json
 docs
 *.png
 dev-fixtures
+e2e/.dist
+e2e/.results

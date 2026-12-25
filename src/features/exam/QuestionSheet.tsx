@@ -69,7 +69,8 @@ export function QuestionSheet({
                 <button
                   type="button"
                   aria-current={index === current ? 'step' : undefined}
-                  aria-label={`Úloha ${q.number}, ${STATE_LABEL[state]}${r?.markedForReview ? ', označená k návratu' : ''}`}
+                  // Název obsahuje i viditelný text tlačítka (číslo a vybraná písmena).
+                  aria-label={`Úloha ${q.number}${state === 'empty' ? '' : ` ${picked}`}, ${STATE_LABEL[state]}${r?.markedForReview ? ', označená k návratu' : ''}`}
                   data-state={state}
                   onClick={() => {
                     onSelect(index);
@@ -81,17 +82,16 @@ export function QuestionSheet({
                     index === current && 'ring-2 ring-fg ring-offset-2 ring-offset-surface',
                   )}
                 >
-                  {q.number}
+                  {q.number}{' '}
                   <span className="text-[0.6875rem] font-semibold">
                     {state === 'empty' ? '\u00a0' : picked}
                   </span>
                   {r?.markedForReview && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1.5 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[0.625rem] text-on-primary"
-                    >
-                      ★
-                    </span>
+                      // Ozdobný znak přes CSS: text tlačítka má odpovídat jeho názvu.
+                      className="absolute -top-1.5 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[0.625rem] text-on-primary after:content-['★']"
+                    />
                   )}
                 </button>
               </li>

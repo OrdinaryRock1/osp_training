@@ -88,7 +88,7 @@ it('celý test od spuštění po odevzdání; bez klíče se ukáže důvod a kl
   expect(within(second).getAllByRole('button')).toHaveLength(4);
   await user.click(within(second).getByRole('button', { name: 'Možnost F' }));
   await user.click(button('★ K návratu'));
-  expect(button('Úloha 2, neúplná odpověď, označená k návratu')).toHaveAttribute(
+  expect(button('Úloha 2 – F, neúplná odpověď, označená k návratu')).toHaveAttribute(
     'data-state',
     'partial',
   );

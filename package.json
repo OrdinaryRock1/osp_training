@@ -15,6 +15,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "validate:content": "tsx tools/validate-content.ts",
     "importer": "tsx tools/importer/cli.ts",
     "dev:fixtures": "vite --mode fixtures",

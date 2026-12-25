@@ -26,3 +26,7 @@ klic-otisky.json
 answer-key.json
 key-confirmations.json
 !dev-fixtures/tests/synthetic-*/answer-key.json
+
+# Dočasné výstupy E2E testů (sestavení, trasy, snímky).
+e2e/.dist/
+e2e/.results/

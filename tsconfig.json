@@ -19,5 +19,5 @@
     "noEmit": true,
     "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src", "tools", "vite.config.ts", "eslint.config.js"]
+  "include": ["src", "tools", "e2e", "playwright.config.ts", "vite.config.ts", "eslint.config.js"]
 }

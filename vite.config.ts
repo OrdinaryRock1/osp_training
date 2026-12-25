@@ -57,6 +57,8 @@ export default defineConfig(({ command, mode }) => {
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
       css: false,
+      // E2E testy spouští Playwright.
+      exclude: ['**/node_modules/**', 'e2e/**'],
     },
   };
 });
