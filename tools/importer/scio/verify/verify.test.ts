@@ -1289,7 +1289,7 @@ describe.skipIf(!hasTool)('začátek odstavce z PDF musí být začátkem odstav
       let sc: Scenario;
       let mutated: VerifyReport;
       beforeAll(async () => {
-        sc = await prepare(file, idOf(file), false);
+        sc = await prepare(file, idOf(file), extra.length > 0);
         const ids = new Set(
           sc.manifest.questions.filter((q) => victims.includes(q.number)).map((q) => q.id),
         );
