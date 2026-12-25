@@ -236,3 +236,30 @@ test('na 390 px nic nepřetéká do strany', async ({ page, app }) => {
   await start(page, app);
   await fits('řešení');
 });
+
+test('tlačítko vypnuté jen po dobu práce si fokus ponechá', async ({ page, app }) => {
+  await completeFullTest(page, app);
+  await page.goto(app.url('nastaveni'));
+  const exportButton = page.getByRole('button', { name: 'Stáhnout zálohu' });
+  const download = page.waitForEvent('download');
+  await exportButton.focus();
+  await page.keyboard.press('Enter');
+  const file = await (await download).path();
+  await expect(page.getByText(/^Záloha .* obsahuje/)).toBeVisible();
+  await expectFocus(page, /^Stáhnout zálohu$/);
+
+  await page.getByLabel('Obnovit ze zálohy').setInputFiles(file);
+  const replace = page.getByRole('button', { name: 'Nahradit všechna data…' });
+  await replace.focus();
+  await page.keyboard.press('Enter');
+  await trapped(page);
+  await page.keyboard.press('Escape');
+  await expectFocus(page, /^Nahradit všechna data…$/);
+
+  await page.goto(app.url('katalog/synthetic-e2e'));
+  const check = page.getByRole('button', { name: 'Zkontrolovat obrázky' });
+  await check.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('obrázků je dostupných', { exact: false })).toBeVisible();
+  await expectFocus(page, /^Zkontrolovat obrázky$/);
+});

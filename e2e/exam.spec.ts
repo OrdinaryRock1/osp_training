@@ -228,3 +228,36 @@ test('posun hodin dopředu (i probuzení z uspání) se počítá do času', asy
   await expect(page.getByRole('timer')).toHaveText(/^0?4:/);
   await expect(page.getByText('Systémové hodiny se během pokusu posunuly')).toBeVisible();
 });
+
+test('s dokončeným pokusem v historii se klíč během dalšího nestáhne', async ({
+  page,
+  context,
+  app,
+}) => {
+  await completeFullTest(page, app);
+  const finished = page.url().split('#/')[1]!;
+  await start(page, app);
+  app.requests.length = 0;
+
+  // Stránky, které u dokončených pokusů klíč jinak načítají.
+  const browse = async () => {
+    for (const route of ['', 'vysledky', 'procvicovani', finished]) {
+      const other = await context.newPage();
+      await other.goto(app.url(route));
+      await expect(other.locator('main h1')).toBeVisible();
+      await other.waitForLoadState('networkidle');
+      if (route === finished)
+        await expect(other.getByText('Máte rozpracovaný jiný pokus')).toBeVisible();
+      await other.close();
+    }
+  };
+  await browse();
+  await finish(page, 'Ukončit oddíl');
+  await browse();
+  expect(app.keyRequests()).toEqual([]);
+
+  await page.getByRole('button', { name: /^Spustit: / }).click();
+  await finish(page, 'Odevzdat');
+  await expect(page.locator('[data-score]')).toBeVisible();
+  expect(app.keyRequests().length).toBeGreaterThan(0);
+});

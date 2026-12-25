@@ -264,7 +264,7 @@ Uložený konec oddílu (`deadlineAt`) se porovnává s časem aplikace (`src/li
 
 - posun hodin zpět během otevřené stránky nepřidá žádný čas;
 - uspání se započítá, i když monotónní hodiny během spánku stojí;
-- posun hodin dopředu nejde od takového uspání odlišit, proto se počítá jako uplynulý čas a může oddíl ukončit;
+- **vědomé omezení:** posun hodin dopředu se počítá jako uplynulý čas a může oddíl ukončit. Odlišit ho od uspání by šlo jen tam, kde monotónní hodiny během spánku běží. MDN to pro prohlížeče na Windows uvádí jen opatrně („it appears“, o Edge nic) a na skutečném uspání to vyzkoušené není, proto aplikace na monotónní hodiny samotné nespoléhá;
 - rozdíl nad 30 s ukáže u pokusu upozornění;
 - po obnovení stránky monotónní kotva chybí (nic se navíc neukládá): posun zpět provedený mezitím čas vrátí, ohlásí se jen, když jsou hodiny před začátkem oddílu.
 
@@ -280,7 +280,7 @@ Označení k návratu je samostatný boolean. Stav otázky v navigačním archu 
 
 ### Obrazovky
 
-- `/katalog/:testId` spouští pokusy, `/pokus/:attemptId` je řešení, pauza i závěr, `/test` ukazuje rozpracované a `/vysledky` dokončené pokusy. Závěr ukazuje jen počet zodpovězených; `answer-key.json` se nikdy nenačítá.
+- `/katalog/:testId` spouští pokusy, `/pokus/:attemptId` je řešení, pauza i závěr, `/test` ukazuje rozpracované a `/vysledky` dokončené pokusy. Závěr ukazuje výsledek a rozbor, pokud je ověřený klíč; kdy se `answer-key.json` načte, popisuje sekce 7.
 - `QuestionView` (úloha, odpovědi, přehled) nezná čas ani úložiště. Používá ho pokus i vývojový náhled `/dev/nahled/:testId`, který nic neukládá; `verify:dist` hlídá, že náhled není v produkčním buildu.
 - Seznamy ukazují prošlý pokus jako uzavřený, ale nezapisují. Uzavření zapíše až otevření pokusu pod zámkem, vždy k času termínu.
 - Když se `contentVersion` testu od zahájení změní, pokus nejde řešit; odpovědi zůstanou uložené a pokus jde zahodit.

@@ -28,13 +28,16 @@ Potom otevřete **http://localhost:5173**. Ukončíte ji `Ctrl+C`.
 
 Obsah testů není v gitu. Správné odpovědi jsou ve zdrojovém PDF vyznačené tučně, proto některé kroky prozrazují klíč.
 
-1. Ulož PDF do `docs/`.
-2. `npm run scio:bridge -- docs/<soubor>.pdf` připraví `tools/work/<id>/` (obrázky otázek; nic nepublikuje).
-3. `npm run scio:verify -- docs/<soubor>.pdf` porovná obrázky se zdrojem (vyžaduje Poppler). Otázky FAIL nebo REVIEW musí být vyřešené.
-4. Zkontroluj obsah a potvrď otázky v `content-confirmations.json`, pak `npm run importer -- publish-content <id>`.
-5. Až test absolvuješ, ověř a publikuj klíč (`key-draft`, `key-check`, `key-confirm`, `publish-key`; **prozrazuje odpovědi**).
-6. Bodování z `meta.json` zapíše `publish-scoring`, typy úloh `publish-types`.
-7. `npm run validate:content` a zkontroluj test v aplikaci.
+`<id>` je název pracovního adresáře, který vypíše druhý krok.
+
+1. Ulož PDF do `docs/` pod názvem `OSP_RRRR-MM_mesic[_A|B].pdf`.
+2. `npm run scio -- docs/<soubor>.pdf` rozebere PDF (ukládá i návrh klíče, **spoiler**).
+3. `npm run scio:bridge -- docs/<soubor>.pdf` připraví `tools/work/<id>/` s obrázky otázek; nic nepublikuje.
+4. `npm run scio:verify -- docs/<soubor>.pdf` porovná obrázky se zdrojem (vyžaduje Poppler). Otázky FAIL nebo REVIEW musí být vyřešené.
+5. `npm run importer -- reports <id>`, zkontroluj obsah, potvrď otázky v `content-confirmations.json` a spusť `npm run importer -- publish-content <id>`.
+6. Až test absolvuješ, klíč (**prozrazuje odpovědi**): `npm run importer -- key-draft <id>`, potom buď `key-check` a `key-confirm` (potřebují otisky `klic-otisky.json`), nebo `key-reports` a ruční `key-confirmations.json`; nakonec `publish-key`.
+7. Bodování doplň do `meta.json` (jen doložené) a zapiš `publish-scoring`; typy úloh `publish-types`.
+8. `npm run validate:content` a zkontroluj test v aplikaci.
 
 Při výměně už publikovaného testu (`--replace`) doplň do `src/domain/contentRevisions.ts`, které otázky se změnily, jinak se starší pokusy nebudou počítat do statistik.
 
