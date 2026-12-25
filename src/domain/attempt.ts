@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { deriveStatus } from './catalogItem';
 import { idSchema, nonEmptyString, positiveInt } from './ids';
-import { parseVersioned, type ParseResult } from './parse';
+import { formatIssues, type ParseResult } from './parse';
 import {
   groupsOf,
   optionGroupSchema,
@@ -16,9 +16,26 @@ import {
  * Zdrojem pravdy o čase je absolutní `deadlineAt` každého oddílu, ne běžící odpočet.
  */
 export const ATTEMPT_SCHEMA_VERSION = 1;
+/** Verze záznamu procvičování s výběrem otázek (i z více testů). Ostatní pokusy zůstávají ve verzi 1. */
+export const PRACTICE_SCHEMA_VERSION = 2;
+/** `testId` pokusu, jehož otázky mohou být z více testů; skutečný test má každá otázka v `source`. */
+export const PRACTICE_TEST_ID = 'procvicovani';
+export const PRACTICE_SECTION_ID = 'vyber';
 
 const epochMs = z.number().int().nonnegative();
 const attemptIdSchema = z.string().min(1).max(100);
+
+export const questionSourceSchema = z.strictObject({
+  testId: idSchema,
+  testContentVersion: nonEmptyString,
+  testTitle: nonEmptyString,
+  sectionId: idSchema,
+  sectionTitle: nonEmptyString,
+  questionId: idSchema,
+  /** Číslo úlohy v původním testu. */
+  number: positiveInt,
+});
+export type QuestionSource = z.output<typeof questionSourceSchema>;
 
 export const attemptQuestionSchema = z.strictObject({
   questionId: idSchema,
@@ -26,6 +43,8 @@ export const attemptQuestionSchema = z.strictObject({
   number: positiveInt,
   /** Samostatně vybírané skupiny možností; běžná otázka má právě jednu. */
   groups: z.array(optionGroupSchema).min(1),
+  /** Jen u výběru z testů: odkud otázka je. `questionId` je pak jedinečné jen v rámci pokusu. */
+  source: questionSourceSchema.optional(),
 });
 export type AttemptQuestion = z.output<typeof attemptQuestionSchema>;
 
@@ -56,12 +75,23 @@ export const attemptSectionSchema = z
   });
 export type AttemptSection = z.output<typeof attemptSectionSchema>;
 
-export const attemptModeSchema = z.enum(['full_test', 'section', 'untimed_practice']);
+export const attemptModeSchema = z.enum([
+  'full_test',
+  'section',
+  'untimed_practice',
+  'random_practice',
+  'wrong_answers',
+]);
 export type AttemptMode = z.output<typeof attemptModeSchema>;
+
+/** Výběr otázek (náhodný nebo chybné otázky). */
+export const isSelectionMode = (mode: AttemptMode): boolean =>
+  mode === 'random_practice' || mode === 'wrong_answers';
+const isUntimed = (mode: AttemptMode) => mode === 'untimed_practice' || isSelectionMode(mode);
 
 export const attemptSchema = z
   .strictObject({
-    schemaVersion: z.literal(ATTEMPT_SCHEMA_VERSION),
+    schemaVersion: z.union([z.literal(ATTEMPT_SCHEMA_VERSION), z.literal(PRACTICE_SCHEMA_VERSION)]),
     id: attemptIdSchema,
     testId: idSchema,
     /** `contentVersion` testu při zahájení. */
@@ -72,6 +102,8 @@ export const attemptSchema = z
     startedAt: epochMs,
     finishedAt: epochMs.nullable(),
     sections: z.array(attemptSectionSchema).min(1),
+    /** Pokus, u kterého se od začátku měří čas na otázku. Starší pokusy ho nemají. */
+    measured: z.literal(true).optional(),
   })
   .superRefine((a, ctx) => {
     const bad = (message: string) => ctx.addIssue({ code: 'custom', message });
@@ -88,8 +120,13 @@ export const attemptSchema = z
       bad('Oddíly nejsou v pevném pořadí.');
     if (a.mode !== 'full_test' && a.sections.length !== 1)
       bad('Režim jednoho oddílu má mít právě jeden oddíl.');
-    if (a.sections.some((s) => (s.timeLimitSeconds === null) !== (a.mode === 'untimed_practice')))
+    if (a.sections.some((s) => (s.timeLimitSeconds === null) !== isUntimed(a.mode)))
       bad('Limit oddílu neodpovídá režimu.');
+    const selection = isSelectionMode(a.mode);
+    if ((a.schemaVersion === PRACTICE_SCHEMA_VERSION) !== selection)
+      bad('Verze záznamu neodpovídá režimu.');
+    if (a.sections.some((s) => s.questions.some((q) => (q.source !== undefined) !== selection)))
+      bad('Zdroj otázek neodpovídá režimu.');
     const ids = a.sections.flatMap((s) => s.questions.map((q) => q.questionId));
     if (new Set(ids).size !== ids.length) bad('Otázky se v pokusu opakují.');
   });
@@ -107,8 +144,52 @@ export const responseSchema = z.strictObject({
 /** Odpověď na otázku (`Response` je v prohlížeči obsazené jméno). */
 export type QuestionResponse = z.output<typeof responseSchema>;
 
-export const parseAttempt = (raw: unknown): ParseResult<Attempt> =>
-  parseVersioned(attemptSchema, raw, ATTEMPT_SCHEMA_VERSION, 'Pokus');
+export function parseAttempt(raw: unknown): ParseResult<Attempt> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { ok: false, errors: ['Pokus: očekáván objekt.'] };
+  const version = (raw as Record<string, unknown>).schemaVersion;
+  if (version !== ATTEMPT_SCHEMA_VERSION && version !== PRACTICE_SCHEMA_VERSION)
+    return {
+      ok: false,
+      errors: [`Pokus: nepodporovaná verze schématu (${JSON.stringify(version)}).`],
+    };
+  const result = attemptSchema.safeParse(raw);
+  return result.success
+    ? { ok: true, data: result.data }
+    : { ok: false, errors: formatIssues(result.error) };
+}
+
+/** Odkud otázka pokusu pochází; platí pro jeden test i pro výběr z více testů. */
+export function sourceOf(a: Attempt, s: AttemptSection, q: AttemptQuestion): QuestionSource {
+  return (
+    q.source ?? {
+      testId: a.testId,
+      testContentVersion: a.testContentVersion,
+      testTitle: a.testTitle,
+      sectionId: s.sectionId,
+      sectionTitle: s.title,
+      questionId: q.questionId,
+      number: q.number,
+    }
+  );
+}
+
+/** Testy, jejichž otázky pokus obsahuje. */
+export const testIdsOf = (a: Attempt): string[] => [
+  ...new Set(a.sections.flatMap((s) => s.questions.map((q) => sourceOf(a, s, q).testId))),
+];
+
+/**
+ * Testy, jejichž klíč se teď nesmí načíst: mají otázku v pokusu, který běží nebo je v pauze.
+ * Hodnota je id takového pokusu.
+ */
+export function lockedTests(attempts: readonly Attempt[], now: number): Map<string, string> {
+  const locked = new Map<string, string>();
+  for (const a of attempts)
+    if (settleExpired(a, now).status === 'in_progress')
+      for (const testId of testIdsOf(a)) locked.set(testId, a.id);
+  return locked;
+}
 
 /* ------------------------------ založení ------------------------------ */
 
@@ -158,6 +239,7 @@ export function createAttempt(
   if ('problem' in r) throw new Error(`Pokus nelze spustit: ${r.problem}`);
   const attempt: Attempt = {
     schemaVersion: ATTEMPT_SCHEMA_VERSION,
+    measured: true,
     id: opts.id,
     testId: test.id,
     testContentVersion: test.contentVersion,
@@ -177,6 +259,51 @@ export function createAttempt(
       closedBy: null,
       questions: snapshotQuestions(s),
     })),
+  };
+  return startNextSection(attempt, opts.now);
+}
+
+/** Vybraná otázka pro procvičování. */
+export interface PickedQuestion {
+  source: QuestionSource;
+  groups: AttemptQuestion['groups'];
+}
+
+/** Procvičování vybraných otázek bez limitu. Výběr se uloží do pokusu v daném pořadí. */
+export function createSelectionAttempt(
+  picked: readonly PickedQuestion[],
+  opts: { id: string; mode: 'random_practice' | 'wrong_answers'; title: string; now: number },
+): Attempt {
+  if (picked.length === 0) throw new Error('Výběr neobsahuje žádnou otázku.');
+  const attempt: Attempt = {
+    schemaVersion: PRACTICE_SCHEMA_VERSION,
+    measured: true,
+    id: opts.id,
+    testId: PRACTICE_TEST_ID,
+    testContentVersion: 'mix',
+    testTitle: opts.title,
+    mode: opts.mode,
+    status: 'in_progress',
+    startedAt: opts.now,
+    finishedAt: null,
+    sections: [
+      {
+        sectionId: PRACTICE_SECTION_ID,
+        title: opts.title,
+        timeLimitSeconds: null,
+        status: 'pending',
+        startedAt: null,
+        deadlineAt: null,
+        closedAt: null,
+        closedBy: null,
+        questions: picked.map((p, i) => ({
+          questionId: `p-${i + 1}`,
+          number: i + 1,
+          groups: p.groups,
+          source: p.source,
+        })),
+      },
+    ],
   };
   return startNextSection(attempt, opts.now);
 }

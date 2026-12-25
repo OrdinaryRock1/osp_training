@@ -1,6 +1,6 @@
 import type { Repository } from '../data/db/repository';
 import type { AnswerKey } from '../domain/answerKey';
-import { settleExpired, type Attempt, type QuestionResponse } from '../domain/attempt';
+import { lockedTests, testIdsOf, type Attempt, type QuestionResponse } from '../domain/attempt';
 import type { ValidCatalogItem } from '../domain/catalogItem';
 import {
   evaluateAttempt,
@@ -48,10 +48,11 @@ export async function evaluateFinished(
   let key: AnswerKey;
   try {
     const { attempts } = await repository.listAttempts();
-    const running = attempts.find(
-      (a) => a.testId === attempt.testId && settleExpired(a, now()).status === 'in_progress',
-    );
-    if (running) return { status: 'waiting', runningId: running.id };
+    const locked = lockedTests(attempts, now());
+    const running = testIdsOf(attempt)
+      .map((id) => locked.get(id))
+      .find((id) => id !== undefined);
+    if (running) return { status: 'waiting', runningId: running };
     key = await loadKey(item);
   } catch (error) {
     return { status: 'failed', message: text(error) };

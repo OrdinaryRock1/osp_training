@@ -1,6 +1,7 @@
 import {
   abandonAttempt,
   closeSection,
+  isSelectionMode,
   parseAttempt,
   responseProblem,
   responseSchema,
@@ -46,6 +47,8 @@ export class ResponseRejectedError extends Error {
 export interface LoadedAttempt {
   attempt: Attempt;
   responses: Map<string, QuestionResponse>;
+  /** Naměřený čas na otázku v ms; chybějící otázka = neměřeno. */
+  timings: Map<string, number>;
 }
 export interface AttemptList {
   attempts: Attempt[];
@@ -62,6 +65,8 @@ export interface Repository {
   settleExpired(id: string, now: number): Promise<Attempt>;
   startNextSection(id: string, now: number): Promise<Attempt>;
   saveResponse(response: QuestionResponse): Promise<void>;
+  /** Přičte zobrazené doby; u ukončeného pokusu nezapíše nic. */
+  addTimings(attemptId: string, deltas: ReadonlyMap<string, number>): Promise<void>;
   /** V jedné transakci uloží dosud neuložené odpovědi a oddíl ukončí. */
   closeSection(
     id: string,
@@ -293,6 +298,11 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
     createAttempt: (attempt) =>
       run(['attempts'], 'readwrite', async (tx) => {
         const store = tx.objectStore('attempts');
+        // Každý výběr otázek je nový pokus, i když jiný běží.
+        if (isSelectionMode(attempt.mode)) {
+          await asPromise(store.add(readAttempt(attempt)));
+          return attempt;
+        }
         const rows: unknown[] = await asPromise(store.index('testId').getAll(attempt.testId));
         for (const raw of rows) {
           const parsed = parseAttempt(raw);
@@ -305,8 +315,8 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
         return attempt;
       }),
 
-    loadAttempt: (id) =>
-      run(['attempts', 'responses'], 'readonly', async (tx) => {
+    loadAttempt: async (id) =>
+      run(await stores('attempts', 'responses', 'timings'), 'readonly', async (tx) => {
         const raw: unknown = await asPromise(tx.objectStore('attempts').get(id));
         if (raw === undefined) return null;
         const attempt = readAttempt(raw);
@@ -319,8 +329,37 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
           if (!parsed.success) throw corrupt('Uložená odpověď', formatIssues(parsed.error));
           responses.set(parsed.data.questionId, parsed.data);
         }
-        return { attempt, responses };
+        const timings = new Map<string, number>();
+        if (tx.objectStoreNames.contains('timings'))
+          for (const row of await asPromise(
+            tx.objectStore('timings').index('attemptId').getAll(id),
+          )) {
+            // Poškozený čas jen chybí („neměřeno“), pokus kvůli němu nejde o otevření přijít.
+            const parsed = timingSchema.safeParse(row);
+            if (parsed.success) timings.set(parsed.data.questionId, parsed.data.ms);
+          }
+        return { attempt, responses, timings };
       }),
+
+    addTimings: async (attemptId, deltas) => {
+      await run(['attempts', 'timings'], 'readwrite', async (tx) => {
+        const attempt = await getAttempt(tx, attemptId);
+        if (attempt.status !== 'in_progress' || !attempt.measured) return;
+        const store = tx.objectStore('timings');
+        for (const [questionId, ms] of deltas) {
+          const old = timingSchema.safeParse(await asPromise(store.get([attemptId, questionId])));
+          await asPromise(
+            store.put(
+              timingSchema.parse({
+                attemptId,
+                questionId,
+                ms: Math.round(ms) + (old.success ? old.data.ms : 0),
+              }),
+            ),
+          );
+        }
+      });
+    },
 
     listAttempts: () =>
       run(['attempts'], 'readonly', async (tx) => {
@@ -359,7 +398,9 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
         if (
           old.ok &&
           old.data.keyVersion === result.keyVersion &&
-          old.data.scoringVersion === result.scoringVersion
+          old.data.scoringVersion === result.scoringVersion &&
+          // Starší výsledek bez stavů po otázkách (nebo jen s částí) se doplní.
+          (old.data.outcomes?.length ?? 0) >= (result.outcomes?.length ?? 0)
         )
           return old.data;
         await asPromise(store.put(attemptResultSchema.parse(result)));

@@ -14,6 +14,8 @@ const MODE: Record<AttemptMode, string> = {
   full_test: 'celý test',
   section: 'samostatný oddíl',
   untimed_practice: 'procvičování bez limitu',
+  random_practice: 'náhodný výběr',
+  wrong_answers: 'chybné otázky',
 };
 const date = new Intl.DateTimeFormat('cs', { dateStyle: 'medium', timeStyle: 'short' });
 
