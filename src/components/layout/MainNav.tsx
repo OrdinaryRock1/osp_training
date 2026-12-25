@@ -24,14 +24,14 @@ export function MainNav({ variant }: { variant: 'top' | 'bottom' }) {
     >
       <ul className={cn('flex', bottom ? 'justify-around' : 'gap-1')}>
         {NAV_ITEMS.map((item) => (
-          <li key={item.to} className={cn(bottom && 'flex-1')}>
+          <li key={item.to} className={cn(bottom && 'min-w-0 flex-1')}>
             <NavLink
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-11 items-center justify-center px-3 text-sm font-semibold',
-                  bottom ? 'h-14 text-xs' : 'rounded-lg',
+                  'flex min-h-11 items-center justify-center text-sm font-semibold',
+                  bottom ? 'h-14 px-0.5 text-[0.6875rem]' : 'rounded-lg px-3',
                   isActive
                     ? 'bg-primary text-on-primary'
                     : 'text-muted hover:bg-surface-muted hover:text-fg',

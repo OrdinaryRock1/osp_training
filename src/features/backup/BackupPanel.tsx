@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useServices } from '../../app/services-context';
 import { Button, Dialog, Panel } from '../../components/ui';
 import { BACKUP_LIMITS, parseBackup, planMerge, type Backup } from '../../domain/backup';
+import { testIdsOf } from '../../domain/attempt';
 import { isSubmitted } from '../../domain/evaluation';
 import type { ImportMode } from '../../data/db/repository';
 import { useCatalog } from '../../hooks/useCatalog';
@@ -89,7 +90,7 @@ export function BackupPanel({ onChange }: { onChange?: () => void }) {
       const { attempts } = await repository.listAttempts();
       const plan = planMerge(attempts, parsed.backup.attempts);
       const known = new Set(catalog.status === 'ready' ? catalog.items.map((i) => i.id) : []);
-      const unknownTests = [...new Set(parsed.backup.attempts.map((a) => a.testId))].filter(
+      const unknownTests = [...new Set(parsed.backup.attempts.flatMap(testIdsOf))].filter(
         (id) => !known.has(id),
       );
       setChosen({
