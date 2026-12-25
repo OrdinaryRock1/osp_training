@@ -22,6 +22,7 @@ describe('routing a layout', () => {
     ['/katalog', 'Katalog testů'],
     ['/test', 'Testovací prostředí'],
     ['/vysledky', 'Výsledky'],
+    ['/procvicovani', 'Procvičování'],
     ['/nastaveni', 'Nastavení'],
   ])('stránka %s se vykreslí s nadpisem %s', async (path, heading) => {
     renderAt(path);
@@ -33,7 +34,7 @@ describe('routing a layout', () => {
     expect(await screen.findByText('Taková stránka neexistuje')).toBeInTheDocument();
   });
 
-  it('hlavní navigace obsahuje všech pět sekcí a označí aktuální stránku', async () => {
+  it('hlavní navigace obsahuje všech šest sekcí a označí aktuální stránku', async () => {
     renderAt('/katalog');
     const nav = await screen.findByRole('navigation', { name: 'Hlavní navigace' });
     const links = within(nav).getAllByRole('link');
@@ -41,6 +42,7 @@ describe('routing a layout', () => {
       'Dashboard',
       'Katalog',
       'Test',
+      'Procvičit',
       'Výsledky',
       'Nastavení',
     ]);
@@ -63,6 +65,7 @@ describe('obsah placeholderů', () => {
   it('Dashboard nezobrazuje chybějící data jako nulu', async () => {
     renderAt('/');
     await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
+    await screen.findByText('Průměrná úspěšnost');
     expect(screen.getAllByText('Nedostatek dat')).toHaveLength(3);
     expect(screen.queryByText(/^0\s*%?$/)).not.toBeInTheDocument();
   });

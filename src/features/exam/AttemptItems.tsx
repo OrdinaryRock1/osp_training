@@ -2,19 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useServices } from '../../app/services-context';
 import { Button, Dialog } from '../../components/ui';
-import {
-  activeSection,
-  waitingSection,
-  type Attempt,
-  type AttemptMode,
-} from '../../domain/attempt';
+import { activeSection, isSelectionMode, waitingSection, type Attempt } from '../../domain/attempt';
+import { MODE_LABELS } from '../history/labels';
 import { attemptLockName, withFreeLock } from '../../services/locks';
 
-const MODE: Record<AttemptMode, string> = {
-  full_test: 'celý test',
-  section: 'samostatný oddíl',
-  untimed_practice: 'procvičování bez limitu',
-};
 const date = new Intl.DateTimeFormat('cs', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Seznam uložených pokusů. Rozpracovaný jde otevřít nebo zahodit, dokončený jen otevřít. */
@@ -64,8 +55,10 @@ export function AttemptItems({
               <div>
                 <p className="font-bold">{a.testTitle}</p>
                 <p className="text-sm text-muted">
-                  {MODE[a.mode]}
-                  {(running || a.mode !== 'full_test') && ` · ${section.title}`}
+                  {MODE_LABELS[a.mode]}
+                  {(running || a.mode !== 'full_test') &&
+                    !isSelectionMode(a.mode) &&
+                    ` · ${section.title}`}
                   {running && !activeSection(a) && ' (čeká na spuštění)'} · zahájeno{' '}
                   {date.format(a.startedAt)}
                 </p>

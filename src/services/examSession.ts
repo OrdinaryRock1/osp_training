@@ -17,7 +17,13 @@ export interface ExamServices {
   /** `null` = prohlížeč Web Locks nemá (např. stránka mimo HTTPS). */
   locks: LockApi | null;
   now: () => number;
+  /** Je záložka aktivní? Testy ho nahradí. */
+  isVisible?: () => boolean;
 }
+
+/** Delší mezera mezi dvěma vzorky znamená uspání nebo zmrazenou záložku: nepočítá se. */
+export const TIMING_MAX_GAP_MS = 2000;
+const TIMING_FLUSH_MS = 5000;
 
 export type SaveState = 'saved' | 'saving' | 'error';
 
@@ -67,6 +73,11 @@ export class ExamSession {
   private generation = 0;
   private expiring = false;
   private nextRetryAt = 0;
+  /* Čas na otázku: která je zobrazená, od kdy se počítá a co ještě není zapsané. */
+  private shown: string | null = null;
+  private countingSince: number | null = null;
+  private readonly times = new Map<string, number>();
+  private unwritten = 0;
 
   constructor(
     private readonly attemptId: string,
@@ -228,6 +239,64 @@ export class ExamSession {
     void this.enqueue(() => this.flush());
   }
 
+  /* ------------------------------ čas na otázku ------------------------------ */
+
+  /** Obrazovka hlásí zobrazenou otázku; `null` = žádná. */
+  show(questionId: string | null) {
+    if (questionId === this.shown) return;
+    this.sample();
+    this.shown = questionId;
+    this.countingSince = null;
+    this.sample();
+    this.flushTimings();
+  }
+
+  /**
+   * Přičte dobu od minulého vzorku, pokud tehdy byla otázka zobrazená v aktivní záložce, a
+   * rozhodne, jestli se počítá dál. Volá se často a při každé změně viditelnosti.
+   */
+  private sample() {
+    const { attempt, phase } = this.snapshot;
+    const section = attempt && activeSection(attempt);
+    const now = this.services.now();
+    if (this.countingSince !== null && this.shown !== null) {
+      const end = Math.min(now, section?.deadlineAt ?? now);
+      const delta = end - this.countingSince;
+      if (delta > 0 && delta <= TIMING_MAX_GAP_MS) {
+        this.times.set(this.shown, (this.times.get(this.shown) ?? 0) + delta);
+        this.unwritten += delta;
+      }
+    }
+    const visible = this.services.isVisible?.() ?? document.visibilityState === 'visible';
+    const counting =
+      visible &&
+      phase === 'ready' &&
+      attempt?.measured === true &&
+      section !== null &&
+      !isExpired(section!, now) &&
+      this.shown !== null;
+    this.countingSince = counting ? now : null;
+    if (!visible) this.flushTimings();
+  }
+
+  /** Zápis času je vedlejší: chyba neoznačí odpovědi za neuložené a zkusí se příště. */
+  private flushTimings() {
+    if (this.times.size) void this.enqueue(() => this.writeTimings());
+  }
+
+  private async writeTimings() {
+    if (this.times.size === 0) return;
+    const batch = new Map(this.times);
+    this.times.clear();
+    this.unwritten = 0;
+    try {
+      await this.services.repository.addTimings(this.attemptId, batch);
+    } catch (error) {
+      for (const [id, ms] of batch) this.times.set(id, (this.times.get(id) ?? 0) + ms);
+      console.warn('Čas na otázku se nepodařilo uložit.', text(error));
+    }
+  }
+
   /* ------------------------------ oddíly ------------------------------ */
 
   /** Spustí čekající oddíl (jen na pokyn uživatele). */
@@ -240,7 +309,10 @@ export class ExamSession {
     const { attempt } = this.snapshot;
     const section = attempt && activeSection(attempt);
     if (!section) return Promise.resolve();
+    this.sample();
     return this.move(async (now) => {
+      // Dokud pokus běží: po odevzdání se už čas nezapisuje.
+      await this.writeTimings();
       const pending = [...this.unsaved.values()];
       const next = await this.services.repository.closeSection(
         this.attemptId,
@@ -285,6 +357,8 @@ export class ExamSession {
    * zařízení); rozhoduje jen porovnání skutečného času s termínem.
    */
   tick() {
+    this.sample();
+    if (this.unwritten >= TIMING_FLUSH_MS) this.flushTimings();
     const { attempt, phase, busy, save } = this.snapshot;
     if (phase !== 'ready' || !attempt || busy) return;
     const now = this.services.now();
@@ -303,6 +377,10 @@ export class ExamSession {
 
   /** Zámek se uvolní až po dopsání rozpracovaných zápisů. */
   dispose() {
+    this.sample();
+    this.countingSince = null;
+    this.shown = null;
+    this.flushTimings();
     this.disposed = true;
     this.generation++;
     clearTimeout(this.otherTabTimer);

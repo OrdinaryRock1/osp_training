@@ -36,7 +36,10 @@ Doporučené object stores:
 | `attempts` | `id` | Pokusy a jejich stav včetně oddílů | `testId`, `status` |
 | `responses` | složený klíč `[attemptId, questionId]` | Odpovědi po skupinách a příznak k návratu | `attemptId` |
 | `results` | `attemptId` | Souhrn vyhodnocení s verzí klíče a bodování | `testId` |
-| `settings` | `key` | Nastavení aplikace | žádné |
+| `timings` | složený klíč `[attemptId, questionId]` | Naměřený čas na otázku v ms | `attemptId` |
+| `settings` | `key` | Nastavení (`app`) a záznam o poslední záloze (`backup`) | žádné |
+
+Verze 3 (Fáze 5) jen přidala store `timings`; existující záznamy se nepřepisují. Pokusy z dřívějších verzí nemají `measured: true` a čas se u nich neměří ani nedopočítává.
 
 Odpovědi mají samostatný store, takže autosave jedné odpovědi nezapisuje celý pokus. Zápis se hlásí jako uložený až po dokončení transakce (`complete`). Všechny změny stavu pokusu a jeho odpovědí, které musí být atomické, provádět v jedné transakci.
 
@@ -47,11 +50,15 @@ Schémata (Zod) a čisté přechody jsou v `src/domain/attempt.ts`; každý záz
 ### Attempt
 
 ```ts
-type AttemptMode = 'full_test' | 'section' | 'untimed_practice';
+type AttemptMode =
+  'full_test' | 'section' | 'untimed_practice' | 'random_practice' | 'wrong_answers';
 
 interface Attempt {
-  schemaVersion: 1;
+  /** 2 od Fáze 5; záznamy verze 1 se čtou beze změny. */
+  schemaVersion: 1 | 2;
+  measured?: true;
   id: string;
+  /** U výběru otázek `procvicovani`; zdroj každé otázky je v `source`. */
   testId: string;
   /** `contentVersion` testu při zahájení. */
   testContentVersion: string;
@@ -133,10 +140,15 @@ interface AttemptResult {
   evaluatedAt: number;
   total: Tally;
   sections: Array<{ sectionId: string; tally: Tally }>;
+  /** Od Fáze 5: stav po otázkách, bez písmen odpovědí. */
+  outcomes?: Array<{
+    questionId: string;
+    outcome: 'correct' | 'wrong' | 'unanswered' | 'incomplete';
+  }>;
 }
 ```
 
-Výsledek vznikne při otevření odevzdaného pokusu, i dodatečně, když klíč nebo bodování přibyly později. Zápis v jedné transakci ověří, že je pokus odevzdaný a verze obsahu sedí. Výsledek se stejnou verzí klíče i bodování zůstane původní (dvojí odevzdání, dvě záložky); po změně verze se přepočítá. Správné odpovědi se do databáze neukládají, rozbor je bere z klíče při každém otevření. Procento se neukládá, dopočítává se.
+Výsledek vznikne při otevření odevzdaného pokusu, i dodatečně, když klíč nebo bodování přibyly později. Zápis v jedné transakci ověří, že je pokus odevzdaný a verze obsahu sedí. Výsledek se stejnou verzí klíče i bodování zůstane původní (dvojí odevzdání, dvě záložky); po změně verze se přepočítá. Výsledek s méně stavy po otázkách úplnější nikdy nepřepíše. Správné odpovědi se do databáze neukládají, rozbor je bere z klíče při každém otevření. Procento se neukládá, dopočítává se.
 
 ### Settings
 
@@ -172,30 +184,34 @@ Výchozí hodnoty mají být definované v aplikaci, ne zapisované do databáze
 
 Automatické odevzdání musí být idempotentní: opakované spuštění při více otevřených tabech nebo po obnovení stránky nesmí vytvořit dvojí výsledek ani přepsat již odevzdaný pokus.
 
-## 6. Mazání historie
+### Výběr otázek
 
-Akce „Vymazat historii“ musí:
-- jasně vysvětlit, že maže lokální pokusy a odpovědi;
-- vyžadovat potvrzení;
-- neodstraňovat statické definice testů a obrázky;
-- zachovat nastavení, pokud uživatel výslovně nezvolí úplný reset.
+Náhodný výběr a chybné otázky jsou pokus s jedním oddílem `vyber` bez limitu. Otázky mají id `p-1`, `p-2`… (id se mezi testy opakují) a `source` s testem, jeho `contentVersion`, oddílem, původním id a číslem.
 
-Při mazání všech pokusů nejprve odstranit odpovídající záznamy `responses` a poté `attempts`, ideálně v jedné transakci.
+## 6. Mazání
+
+- **Jeden pokus** (Výsledky): pokus, odpovědi, časy a výsledek v jedné transakci.
+- **Celá historie** (Výsledky): všechny dokončené a zahozené pokusy včetně vypršelých, které nikdo neotevřel. Rozpracované a nastavení zůstanou; poškozené záznamy se nemažou.
+- **Úplný reset** (Nastavení): všechna uživatelská data včetně nastavení.
+
+Každá akce se potvrzuje a neprovede se, když je dotčený pokus otevřený v jiné záložce.
 
 ## 7. Formát zálohy
 
 ```json
 {
-  "backupSchemaVersion": 1,
-  "exportedAt": "<ISO-8601 timestamp>",
+  "backupSchemaVersion": 2,
+  "exportedAt": "<ISO-8601>",
   "app": "scio-osp-practice",
-  "settings": {},
+  "settings": null,
   "attempts": [],
-  "responses": []
+  "responses": [],
+  "timings": [],
+  "results": []
 }
 ```
 
-Prázdné objekty a pole jsou zde pouze ilustrativní. Export musí obsahovat skutečná data; import musí validovat každou položku. Záloha neobsahuje obrázky ani statické testové definice.
+Od verze 2 obsahuje `results`: uložené součty celých testů a oddílů **bez stavů po otázkách** (`outcomes` se neexportují a soubor s nimi se odmítne). U pokusu ze starší verze obsahu je nejde spočítat znovu. Součty výběrů otázek se neexportují, dopočítají se. Import nikdy nepřepíše uložený výsledek. Soubor verze 1 (bez `results`) se importuje dál. Záloha neobsahuje správné odpovědi ani obsah testů. Import soubor nejdřív celý ověří (nejvýš 20 MB, novější verzi odmítne), ukáže souhrn a nabídne sloučení bez duplicit nebo nahrazení. Před nahrazením se stáhne záloha současných dat. Zápis je jedna transakce.
 
 ## 8. Validace a ochrana dat
 
@@ -209,6 +225,10 @@ Prázdné objekty a pole jsou zde pouze ilustrativní. Export musí obsahovat sk
 
 ## 9. Statistiky — odvozování
 
-Statistiky se mají počítat z dokončených pokusů s `evaluationStatus === 'available'` a neprázdným `result`. Uživatel může mít více pokusů stejného testu; dashboard má jasně definovat, zda průměr počítá všechny pokusy, nebo poslední pokus každého testu. Doporučení: výchozí průměr přes všechny vyhodnotitelné pokusy a samostatně zobrazit poslední pokusy.
+Počítají se při zobrazení (`src/services/history.ts`, `src/domain/statistics.ts`) z dokončených pokusů. Klíč testu se nenačte, dokud běží jakýkoli pokus s otázkou z něj; platí pak dřív uložené stavy po otázkách v `results`. Částečný výsledek nikdy nepřepíše úplnější.
 
-Průměrný čas na otázku počítat jen z pokusů, kde lze spolehlivě určit dobu; neodvozovat ho z celkového času, pokud uživatel přerušil stránku nebo chybí časové záznamy. Témata agregovat jen při přítomnosti `topicId` v ověřených metadatech.
+- Hlavní trend: jen `full_test`. „Opakovaný“ = o stejný test už byl dřívější pokus (celý test nebo oddíl, i zahozený).
+- Oddíly a typy: všechny dokončené pokusy kromě `wrong_answers`. „Jen první pokusy“ = první setkání s každou otázkou.
+- Typ s méně než 10 odpověďmi má „málo dat“ a nepatří mezi nejslabší. Chybějící hodnota je „–“ nebo „neměřeno“, nikdy nula.
+- Pokus ze starší verze obsahu zůstává v historii s uloženým součtem a v rozboru je označený. Změněné otázky se z něj nepočítají do chybných otázek, oddílů ani typů; nezměněné ano. Co se mezi verzemi změnilo, říká `src/domain/contentRevisions.ts`; bez záznamu se z takového pokusu nepočítá nic a klíč se kvůli němu nenačítá. Uložený výsledek se nikdy nepřepisuje.
+- Chybné otázky: poslední známý výsledek (správně/špatně) je špatně. Volitelně i nikdy nezodpovězené.

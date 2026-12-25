@@ -22,6 +22,7 @@ const show = () =>
         locks: makeLocks(),
         now: () => 7,
         loadKey: () => Promise.reject(new Error('nepoužije se')),
+        download: () => {},
       }}
     >
       <ThemeProvider>

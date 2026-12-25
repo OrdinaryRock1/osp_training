@@ -44,7 +44,7 @@ const item = (patch: (t: TestDefinition) => void = () => {}): CatalogItem => {
 function open(path: string, entry = item(), strict = false) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const load = async () => [entry];
-  const services = { repository, locks, now: () => clock, loadKey };
+  const services = { repository, locks, now: () => clock, loadKey, download: vi.fn() };
   const app = (
     <ServicesContext.Provider value={services}>
       <ThemeProvider>
@@ -186,7 +186,7 @@ it('prošlý pokus je ve výsledcích, i když ho po vypršení nikdo neotevřel
   );
   clock += 3_600_000;
   open('/vysledky');
-  expect(await screen.findByRole('link', { name: 'Zobrazit' })).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Rozbor' })).toBeInTheDocument();
 });
 
 it('odchod s neuloženou odpovědí se zeptá; po uložení odejde bez ptaní', async () => {

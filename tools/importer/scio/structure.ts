@@ -1,4 +1,5 @@
 import { charSpans } from './charSpans';
+import { SOURCE_CORRECTIONS, type SourceCorrection } from './sourceCorrections';
 import { isAnalyticInstructionText } from './instructionText';
 import type {
   Box,
@@ -1267,7 +1268,10 @@ function coverFacts(page: LayoutPage): CoverFacts {
   return { lines, fields };
 }
 
-export function analyzeStructure(layout: LayoutDocument): Structure {
+export function analyzeStructure(
+  layout: LayoutDocument,
+  corrections: readonly SourceCorrection[] = SOURCE_CORRECTIONS,
+): Structure {
   const problems: string[] = [];
   const pages: PageSummary[] = [];
   const questions: ParsedQuestion[] = [];
@@ -1506,6 +1510,19 @@ export function analyzeStructure(layout: LayoutDocument): Structure {
       for (const q of questions)
         if (ctx.appliesTo.includes(q.number) && !q.contextIds.includes(ctx.id))
           q.contextIds.push(ctx.id);
+    }
+  }
+  // Zdokumentované opravy zdroje: otázka dostane všechny společné texty jiné otázky.
+  for (const fix of corrections.filter((c) => c.pdfSha256 === layout.source.sha256)) {
+    const target = questions.find((q) => q.number === fix.question);
+    const shared = contexts.filter(
+      (c) => (c.kind === 'stimulus' || c.kind === 'text') && c.appliesTo.includes(fix.sharedTextAs),
+    );
+    if (!target || shared.length === 0)
+      throw new Error(`Oprava zdroje pro otázku ${fix.question} v ${fix.testId} nemá co doplnit.`);
+    for (const ctx of shared) {
+      if (!ctx.appliesTo.includes(target.number)) ctx.appliesTo.push(target.number);
+      if (!target.contextIds.includes(ctx.id)) target.contextIds.push(ctx.id);
     }
   }
   // Pořadí kontextů u otázky: oddíl → skupina → společný text → otázka.

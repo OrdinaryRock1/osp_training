@@ -47,3 +47,22 @@ export async function withFreeLock(
 }
 
 export const attemptLockName = (attemptId: string) => `scio-osp-practice:attempt:${attemptId}`;
+
+/** Jako `withFreeLock` pro víc pokusů najednou: buď jsou volné všechny, nebo se nic neprovede. */
+export async function withFreeLocks(
+  locks: LockApi | null,
+  names: readonly string[],
+  job: () => Promise<unknown>,
+): Promise<boolean> {
+  // Bez Web Locks žádná záložka pokus otevřený držet nemůže.
+  if (!locks || names.length === 0) {
+    await job();
+    return true;
+  }
+  const [first, ...rest] = names;
+  let done = false;
+  await withFreeLock(locks, first!, async () => {
+    done = await withFreeLocks(locks, rest, job);
+  });
+  return done;
+}

@@ -35,6 +35,11 @@ export const MIGRATIONS: readonly Migration[] = [
     const results = db.createObjectStore('results', { keyPath: 'attemptId' });
     results.createIndex('testId', 'testId');
   },
+  // Časy na otázku. Jen přidává store; existující záznamy se nemění.
+  (db) => {
+    const timings = db.createObjectStore('timings', { keyPath: ['attemptId', 'questionId'] });
+    timings.createIndex('attemptId', 'attemptId');
+  },
 ];
 
 export interface OpenOptions {

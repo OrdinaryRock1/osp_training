@@ -1,3 +1,4 @@
+import { isSameQuestion, type ContentRevision } from './contentRevisions';
 import { z } from 'zod';
 import { checkAnswerKey, type AnswerKey } from './answerKey';
 import {
@@ -6,6 +7,7 @@ import {
   type AttemptQuestion,
   type AttemptSection,
   type QuestionResponse,
+  sourceOf,
 } from './attempt';
 import { idSchema, nonEmptyString } from './ids';
 import { parseVersioned, type ParseResult } from './parse';
@@ -88,6 +90,29 @@ function outcomeOf(
   return groups.every((g) => g.mine === g.correct) ? 'correct' : 'wrong';
 }
 
+function reviewQuestion(
+  sectionId: string,
+  question: AttemptQuestion,
+  responses: ReadonlyMap<string, QuestionResponse>,
+  answer: AnswerKey['answers'][string],
+): QuestionReview {
+  const response = responses.get(question.questionId);
+  const groups = question.groups.map((g) => ({
+    groupId: g.id,
+    options: g.options,
+    mine: response?.answers[g.id] ?? null,
+    correct: typeof answer === 'string' ? answer : answer[g.id]!,
+  }));
+  return {
+    questionId: question.questionId,
+    sectionId,
+    number: question.number,
+    outcome: outcomeOf(question, response, groups),
+    marked: response?.markedForReview ?? false,
+    groups,
+  };
+}
+
 function thirdsFor(outcome: Outcome, scoring: Scoring): number {
   if (outcome === 'incomplete') return scoring.multiGroup?.incomplete ?? scoring.unanswered;
   return scoring[outcome];
@@ -119,24 +144,9 @@ export function evaluateAttempt(input: {
   const scoring = test.scoring;
 
   const reviewSection = (section: AttemptSection): QuestionReview[] =>
-    section.questions.map((question) => {
-      const response = responses.get(question.questionId);
-      const answer = key.answers[question.questionId]!;
-      const groups = question.groups.map((g) => ({
-        groupId: g.id,
-        options: g.options,
-        mine: response?.answers[g.id] ?? null,
-        correct: typeof answer === 'string' ? answer : answer[g.id]!,
-      }));
-      return {
-        questionId: question.questionId,
-        sectionId: section.sectionId,
-        number: question.number,
-        outcome: outcomeOf(question, response, groups),
-        marked: response?.markedForReview ?? false,
-        groups,
-      };
-    });
+    section.questions.map((question) =>
+      reviewQuestion(section.sectionId, question, responses, key.answers[question.questionId]!),
+    );
 
   const bySection = attempt.sections.map((section) => ({
     section,
@@ -162,6 +172,7 @@ export function evaluateAttempt(input: {
 /* ------------------------------ uložený výsledek ------------------------------ */
 
 export const RESULT_SCHEMA_VERSION = 1;
+export const outcomeSchema = z.enum(['correct', 'wrong', 'unanswered', 'incomplete']);
 
 /** Uložený souhrn. Správné odpovědi se do prohlížeče neukládají. */
 export const attemptResultSchema = z.strictObject({
@@ -174,6 +185,8 @@ export const attemptResultSchema = z.strictObject({
   evaluatedAt: z.number().int().nonnegative(),
   total: tallySchema,
   sections: z.array(z.strictObject({ sectionId: idSchema, tally: tallySchema })).min(1),
+  /** Stav po otázkách bez písmen odpovědí. Do zálohy nepatří. Starší výsledky ho nemají. */
+  outcomes: z.array(z.strictObject({ questionId: idSchema, outcome: outcomeSchema })).optional(),
 });
 export type AttemptResult = z.output<typeof attemptResultSchema>;
 
@@ -191,6 +204,92 @@ export function toResult(attempt: Attempt, e: Evaluation, now: number): AttemptR
     evaluatedAt: now,
     total: e.total,
     sections: e.sections.map((s) => ({ sectionId: s.sectionId, tally: s.tally })),
+    outcomes: e.questions.map((q) => ({ questionId: q.questionId, outcome: q.outcome })),
+  };
+}
+
+export interface TestSource {
+  test: TestDefinition;
+  key: AnswerKey;
+}
+export interface SelectionEvaluation {
+  questions: QuestionReview[];
+  /** Otázky, které teď nejde vyhodnotit (test se změnil, chybí klíč). */
+  skipped: number;
+  total: Tally;
+  keyVersion: string;
+}
+
+/**
+ * Vyhodnocení výběru otázek z jednoho i více testů. Bez bodů: hrubé skóre patří celým testům a
+ * oddílům. `sources` obsahuje jen testy s použitelným klíčem.
+ */
+export function evaluateSelection(
+  attempt: Attempt,
+  responses: ReadonlyMap<string, QuestionResponse>,
+  sources: ReadonlyMap<string, TestSource>,
+  revisions?: readonly ContentRevision[],
+): SelectionEvaluation {
+  const questions: QuestionReview[] = [];
+  const versions = new Set<string>();
+  let skipped = 0;
+  for (const section of attempt.sections)
+    for (const question of section.questions) {
+      const from = sourceOf(attempt, section, question);
+      const found = sources.get(from.testId);
+      const answer =
+        found &&
+        isSameQuestion(
+          from.testId,
+          from.testContentVersion,
+          found.test.contentVersion,
+          from.questionId,
+          revisions,
+        )
+          ? found.key.answers[from.questionId]
+          : undefined;
+      if (answer === undefined) {
+        skipped++;
+        continue;
+      }
+      versions.add(`${from.testId}:${found!.key.keyVersion}`);
+      questions.push(reviewQuestion(section.sectionId, question, responses, answer));
+    }
+  const plain = tally(questions, { ...NO_POINTS });
+  return {
+    questions,
+    skipped,
+    total: plain,
+    keyVersion: [...versions].sort().join(' ').slice(0, 500) || 'zadny',
+  };
+}
+
+const NO_POINTS: Scoring = {
+  version: 'bez-bodu',
+  unit: 'third',
+  correct: 0,
+  wrong: 0,
+  unanswered: 0,
+  source: 'procvičování',
+  multiGroup: null,
+};
+
+export function toSelectionResult(
+  attempt: Attempt,
+  e: SelectionEvaluation,
+  now: number,
+): AttemptResult {
+  return {
+    schemaVersion: RESULT_SCHEMA_VERSION,
+    attemptId: attempt.id,
+    testId: attempt.testId,
+    testContentVersion: attempt.testContentVersion,
+    keyVersion: e.keyVersion,
+    scoringVersion: NO_POINTS.version,
+    evaluatedAt: now,
+    total: e.total,
+    sections: attempt.sections.map((s) => ({ sectionId: s.sectionId, tally: e.total })),
+    outcomes: e.questions.map((q) => ({ questionId: q.questionId, outcome: q.outcome })),
   };
 }
 

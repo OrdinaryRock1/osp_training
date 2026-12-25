@@ -66,3 +66,11 @@ export function storeTheme(
     return false;
   }
 }
+
+export function clearStoredTheme(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+  try {
+    storage.removeItem(THEME_STORAGE_KEY);
+  } catch {
+    // zrcadlo je jen pohodlí
+  }
+}

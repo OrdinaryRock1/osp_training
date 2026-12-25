@@ -17,6 +17,10 @@ export interface QuestionViewProps {
   disabled?: boolean;
   /** Klíč, pod kterým si záložka pamatuje aktuální úlohu. */
   positionKey?: string;
+  /** Hlásí zobrazenou otázku (měření času); `null` po zavření. */
+  onShow?: (questionId: string | null) => void;
+  /** Popis pod číslem úlohy, např. z jakého testu otázka je. */
+  caption?: (question: AttemptQuestion) => string | null;
 }
 
 function readPosition(key: string | undefined, count: number): number {
@@ -50,6 +54,8 @@ export function QuestionView({
   onToggleMark,
   disabled = false,
   positionKey,
+  onShow,
+  caption,
 }: QuestionViewProps) {
   const [index, setIndex] = useState(() => readPosition(positionKey, questions.length));
   const [zoom, setZoom] = useState(1);
@@ -70,6 +76,11 @@ export function QuestionView({
   };
   const pick = (groupId: string, label: OptionLabel) =>
     onAnswer(question.questionId, groupId, response?.answers[groupId] === label ? null : label);
+
+  useEffect(() => {
+    onShow?.(question.questionId);
+    return () => onShow?.(null);
+  }, [question.questionId, onShow]);
 
   // Následující obrázek se načte dopředu.
   useEffect(() => {
@@ -122,6 +133,9 @@ export function QuestionView({
               ★ K návratu
             </Button>
           </div>
+          {caption?.(question) && (
+            <p className="mb-2 text-sm font-semibold text-muted">{caption(question)}</p>
+          )}
           <ZoomableImage
             key={question.questionId}
             src={imageUrl(question.questionId)}

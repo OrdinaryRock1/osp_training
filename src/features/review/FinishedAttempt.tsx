@@ -1,11 +1,22 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useServices } from '../../app/services-context';
 import { PageContainer } from '../../components/layout/PageContainer';
 import { Button, ErrorState, LoadingState, Panel } from '../../components/ui';
-import { summarize, type Attempt, type QuestionResponse } from '../../domain/attempt';
-import { isValid, type ValidCatalogItem } from '../../domain/catalogItem';
+import {
+  isSelectionMode,
+  sourceOf,
+  summarize,
+  type Attempt,
+  type QuestionResponse,
+} from '../../domain/attempt';
+import { isValid, questionImageUrl, type ValidCatalogItem } from '../../domain/catalogItem';
+import { formatThirds, percentCorrect, type QuestionReview } from '../../domain/evaluation';
 import { useAttempts } from '../../hooks/useAttempts';
 import { useCatalog } from '../../hooks/useCatalog';
 import { useEvaluation } from '../../hooks/useEvaluation';
+import { formatDuration } from '../../lib/format';
+import { BackupReminder } from '../backup/BackupReminder';
 import { StartButton } from '../exam/StartButton';
 import { QuestionReviewPanel } from './QuestionReviewPanel';
 import { ScoreSummary } from './ScoreSummary';
@@ -18,12 +29,18 @@ interface Props {
 /** Odevzdaný pokus: výsledek, rozbor a opakování. Pokus se tu jen čte. */
 export function FinishedAttempt({ attempt, responses }: Props) {
   const { state, reload } = useCatalog();
-  const item = state.status === 'ready' ? state.items.find((i) => i.id === attempt.testId) : null;
+  const catalog = useMemo(
+    () => (state.status === 'ready' ? state.items.filter(isValid) : []),
+    [state],
+  );
+  const item = catalog.find((i) => i.id === attempt.testId) ?? null;
+  const selection = isSelectionMode(attempt.mode);
   return (
     <PageContainer title={attempt.testTitle}>
       <p className="font-semibold">
         {attempt.status === 'auto_submitted' ? 'Čas vypršel, pokus je odevzdaný' : 'Odevzdáno'}
       </p>
+      <BackupReminder />
       {state.status === 'loading' ? (
         <LoadingState label="Načítám test…" />
       ) : state.status === 'error' ? (
@@ -34,26 +51,90 @@ export function FinishedAttempt({ attempt, responses }: Props) {
         />
       ) : (
         <>
-          <Result
-            attempt={attempt}
-            responses={responses}
-            item={item && isValid(item) ? item : null}
-          />
-          {item?.status === 'ready' && <Repeat item={item} />}
+          <Result attempt={attempt} responses={responses} item={item} catalog={catalog} />
+          {!selection && item?.status === 'ready' && <Repeat item={item} />}
         </>
       )}
       <p className="flex flex-wrap gap-4 text-sm font-semibold text-accent-text underline">
         <Link to="/vysledky">Dokončené pokusy</Link>
-        <Link to="/katalog">Katalog testů</Link>
+        {selection ? (
+          <Link to="/procvicovani">Další procvičování</Link>
+        ) : (
+          <Link to="/katalog">Katalog testů</Link>
+        )}
       </p>
     </PageContainer>
   );
 }
 
-function Result({ attempt, responses, item }: Props & { item: ValidCatalogItem | null }) {
-  const { evaluation: e, retry } = useEvaluation(attempt, responses, item);
+/** Naměřené časy pokusu; bez záznamu je otázka „neměřeno“. */
+function useTimings(attemptId: string) {
+  const { repository } = useServices();
+  const [timings, setTimings] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    repository.loadAttempt(attemptId).then(
+      (loaded) => {
+        if (loaded && !cancelled) setTimings(loaded.timings);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [repository, attemptId]);
+  return timings;
+}
+
+function Result({
+  attempt,
+  responses,
+  item,
+  catalog,
+}: Props & { item: ValidCatalogItem | null; catalog: readonly ValidCatalogItem[] }) {
+  const { evaluation: e, retry } = useEvaluation(attempt, responses, item, catalog);
+  const timings = useTimings(attempt.id);
+  const selection = isSelectionMode(attempt.mode);
+  const questions = attempt.sections.flatMap((s) =>
+    s.questions.map((q) => ({ section: s, question: q })),
+  );
+  const describe = (q: QuestionReview) => {
+    const found = questions.find((x) => x.question.questionId === q.questionId)!;
+    const from = sourceOf(attempt, found.section, found.question);
+    const test = catalog.find((i) => i.id === from.testId);
+    return {
+      src: (test && questionImageUrl(test, from.questionId)) ?? '',
+      label: found.question.source ? `${from.testTitle} · úloha ${from.number}` : from.sectionTitle,
+      time: formatDuration(timings.get(q.questionId) ?? null),
+    };
+  };
   if (!e) return <LoadingState label="Vyhodnocuji pokus…" />;
-  if (e.status === 'ready')
+  if (e.status === 'outdated')
+    return (
+      <>
+        <Panel title="Starší verze obsahu testu">
+          <p className="text-sm">
+            Tento pokus vznikl ve starší verzi testu. Od té doby se některé otázky změnily; ty se z
+            tohoto pokusu nezobrazují a nepočítají do chybných otázek ani statistik.
+          </p>
+          {e.reason && <p className="mt-2 text-sm text-muted">{e.reason}</p>}
+          {e.stored ? (
+            <p className="mt-3 text-sm font-semibold">
+              Uložený výsledek: správně {e.stored.total.correct}, špatně {e.stored.total.wrong},
+              nezodpovězeno {e.stored.total.unanswered}, neúplné {e.stored.total.incomplete} z{' '}
+              {e.stored.total.total} úloh
+              {!selection && `, hrubé skóre ${formatThirds(e.stored.total.thirds)}`}.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm font-semibold">Výsledek tohoto pokusu nebyl uložen.</p>
+          )}
+        </Panel>
+        {e.evaluation && (
+          <QuestionReviewPanel questions={e.evaluation.questions} describe={describe} />
+        )}
+      </>
+    );
+  if (e.status === 'ready' || e.status === 'selection')
     return (
       <>
         {e.saveError && (
@@ -67,8 +148,23 @@ function Result({ attempt, responses, item }: Props & { item: ValidCatalogItem |
             </Button>
           </div>
         )}
-        <ScoreSummary evaluation={e.evaluation} evaluatedAt={e.result?.evaluatedAt ?? null} />
-        {item && <QuestionReviewPanel evaluation={e.evaluation} item={item} />}
+        {e.status === 'ready' ? (
+          <ScoreSummary evaluation={e.evaluation} evaluatedAt={e.result?.evaluatedAt ?? null} />
+        ) : (
+          <Panel title="Výsledek">
+            <p className="text-4xl font-bold tracking-tight tabular-nums">
+              {percentCorrect(e.evaluation.total)}
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              Správně {e.evaluation.total.correct}, špatně {e.evaluation.total.wrong}, nezodpovězeno{' '}
+              {e.evaluation.total.unanswered}, neúplné {e.evaluation.total.incomplete} z{' '}
+              {e.evaluation.total.total} úloh. Procvičování se neboduje.
+              {e.evaluation.skipped > 0 &&
+                ` Nevyhodnoceno: ${e.evaluation.skipped} (test se změnil nebo nemá klíč).`}
+            </p>
+          </Panel>
+        )}
+        <QuestionReviewPanel questions={e.evaluation.questions} describe={describe} />
       </>
     );
   const s = summarize(

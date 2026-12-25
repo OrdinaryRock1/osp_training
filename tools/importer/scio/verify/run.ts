@@ -5,6 +5,8 @@ import { ANALYTIC_INSTRUCTION_BODY, isAnalyticInstructionText } from '../instruc
 import { drawGray } from '../redraw';
 import { launchBrowser } from '../../render';
 import { workPaths } from '../../workdir';
+import { rangeNumber, type SourceCorrection } from '../sourceCorrections';
+import { hasSharedText, needsSharedText } from './sharedText';
 import {
   checkBlanks,
   checkFormatting,
@@ -89,6 +91,8 @@ export interface VerifyOptions {
   pdfPath: string;
   testId: string;
   workRoot: string;
+  /** Jen pro testy: opravy zdroje místo výchozího seznamu. */
+  corrections?: readonly SourceCorrection[];
   /**
    * Jen pro testy se záměrnou chybou: upraví HTML otázky před kontrolou (včetně vložených
    * výřezů). Porovnání PNG a hashe se u upravené otázky přeskočí.
@@ -560,8 +564,21 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
               (pageOffset.get(x.page) ?? 0) <= instructionAt &&
               instructionAt < (pageOffset.get(x.page) ?? 0) + x.text.length + 1,
           )?.page ?? -1);
+    const isShown = (id: string) => {
+      const r = ctxRendered.get(id);
+      return !!r && (stripWs(r.text) !== '' || r.images > 0 || !!ctxById.get(id)?.crop);
+    };
     for (const q of manifest.questions) {
       if (q.status !== 'rendered') continue;
+      if (needsSharedText(q.number) && !hasSharedText(q.contextIds, ctxById, isShown))
+        add(q.number, {
+          check: 'shared-text',
+          level: 'REVIEW',
+          message:
+            'Úloha 24–39 nebo 60–66 nemá v obrázku žádný společný text; zkontrolujte, zda ji lze bez něj vyřešit.',
+        });
+      // Zdokumentovaná oprava zdroje: rozsahy se u opravované otázky berou jako u jejího vzoru.
+      const inRange = rangeNumber(pdfSha, q.number, options.corrections);
       const h = headerPos(q.number);
       const shown = q.contextIds
         .map((id) => ctxById.get(id)!)
@@ -593,7 +610,7 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
         const pos = positions.get(c.id);
         if (pos === undefined) continue;
         const m = /TEXTKÚLOHÁM(\d+)AŽ(\d+)/i.exec(globalText.slice(pos, pos + 160));
-        if (m && q.number >= Number(m[1]) && q.number <= Number(m[2])) expected.push(c.id);
+        if (m && inRange >= Number(m[1]) && inRange <= Number(m[2])) expected.push(c.id);
       }
       // Části společného textu (tabulky, odstavce) patří k nejbližšímu předchozímu „TEXT K ÚLOHÁM n AŽ m“.
       const stimuli = manifest.contexts
@@ -608,7 +625,7 @@ export async function verifyTest(options: VerifyOptions): Promise<VerifyReport> 
         .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!)) {
         const tpos = positions.get(t.id)!;
         const prev = stimuli.filter((x) => x.pos < tpos).at(-1);
-        if (prev?.range && q.number >= prev.range[0] && q.number <= prev.range[1])
+        if (prev?.range && inRange >= prev.range[0] && inRange <= prev.range[1])
           expected.push(t.id);
       }
       const rq = rendered.get(q.number);

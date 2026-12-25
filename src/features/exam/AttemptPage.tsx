@@ -5,13 +5,18 @@ import { Button, Dialog, EmptyState, ErrorState, LoadingState, Panel } from '../
 import {
   activeSection,
   shownSeconds,
+  sourceOf,
   summarize,
   waitingSection,
   type Attempt,
   type AttemptQuestion,
   type AttemptSection,
 } from '../../domain/attempt';
-import { questionImageUrl, type ValidCatalogItem } from '../../domain/catalogItem';
+import {
+  questionImageUrl,
+  type CatalogItem,
+  type ValidCatalogItem,
+} from '../../domain/catalogItem';
 import { useCatalog } from '../../hooks/useCatalog';
 import { useExamSession } from '../../hooks/useExamSession';
 import { usePageTitle } from '../../hooks/usePageTitle';
@@ -149,9 +154,14 @@ function Running({
         />
       </PageContainer>
     );
-  const item = state.items.find((i) => i.id === attempt.testId);
-  const usable =
-    item?.status === 'ready' && item.test.contentVersion === attempt.testContentVersion;
+  const items = new Map(state.items.map((i) => [i.id, i]));
+  const usable = attempt.sections.every((s) =>
+    s.questions.every((q) => {
+      const from = sourceOf(attempt, s, q);
+      const item = items.get(from.testId);
+      return item?.status === 'ready' && item.test.contentVersion === from.testContentVersion;
+    }),
+  );
   if (!usable)
     return (
       <PageContainer title={attempt.testTitle}>
@@ -177,7 +187,7 @@ function Running({
       snapshot={snapshot}
       attempt={attempt}
       section={section}
-      item={item}
+      items={items}
     />
   );
 }
@@ -246,13 +256,13 @@ function Exam({
   snapshot,
   attempt,
   section,
-  item,
+  items,
 }: {
   session: ExamSession;
   snapshot: ExamSnapshot;
   attempt: Attempt;
   section: AttemptSection;
-  item: ValidCatalogItem;
+  items: ReadonlyMap<string, CatalogItem>;
 }) {
   const [confirming, setConfirming] = useState(false);
   const seconds = shownSeconds(section, snapshot.now);
@@ -260,9 +270,17 @@ function Exam({
   const summary = summarize(section.questions, snapshot.responses);
   const finish = last ? 'Odevzdat' : 'Ukončit oddíl';
   const imageUrl = useCallback(
-    (questionId: string) => questionImageUrl(item, questionId) ?? '',
-    [item],
+    (questionId: string) => {
+      const question = section.questions.find((q) => q.questionId === questionId)!;
+      const from = sourceOf(attempt, section, question);
+      const item = items.get(from.testId) as ValidCatalogItem;
+      return questionImageUrl(item, from.questionId) ?? '';
+    },
+    [attempt, section, items],
   );
+  const onShow = useCallback((questionId: string | null) => session.show(questionId), [session]);
+  const caption = (q: AttemptQuestion) =>
+    q.source ? `${q.source.testTitle} · úloha ${q.source.number}` : null;
   return (
     <>
       <div className="sticky top-0 z-20">
@@ -339,6 +357,8 @@ function Exam({
         questions={section.questions}
         responses={snapshot.responses}
         imageUrl={imageUrl}
+        onShow={onShow}
+        caption={caption}
         onAnswer={(q, g, label) => session.answer(q, g, label)}
         onClear={(q) => session.clearAnswer(q)}
         onToggleMark={(q) => session.toggleMark(q)}

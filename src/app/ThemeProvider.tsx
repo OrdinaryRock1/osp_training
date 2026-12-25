@@ -3,6 +3,7 @@ import { SETTINGS_SCHEMA_VERSION } from '../data/db/repository';
 import {
   THEME_STORAGE_KEY,
   applyTheme,
+  clearStoredTheme,
   isThemePreference,
   readStoredTheme,
   readThemeMirror,
@@ -86,6 +87,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     };
   }, [repository, save]);
 
+  /** Po importu nebo resetu: převezme stav z databáze; bez záznamu se vrátí výchozí vzhled. */
+  const syncFromStore = useCallback(async () => {
+    const settings = await repository.loadSettings();
+    chosen.current = false;
+    if (settings) {
+      setPreferenceState(settings.theme);
+      storeTheme(settings.theme);
+    } else {
+      clearStoredTheme();
+      setPreferenceState(readStoredTheme());
+    }
+  }, [repository]);
+
   // Změna v jiné záložce přijde přes zrcadlo.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -107,8 +121,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preference, resolved, setPreference, saveError }),
-    [preference, resolved, setPreference, saveError],
+    () => ({ preference, resolved, setPreference, saveError, syncFromStore }),
+    [preference, resolved, setPreference, saveError, syncFromStore],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
