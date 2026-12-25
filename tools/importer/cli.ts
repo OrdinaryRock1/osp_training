@@ -13,10 +13,13 @@ import {
   stageReconstruct,
   stageRender,
 } from './pipeline';
-import { PublishError, publishContent, publishKey, publishScoring } from './publish';
+import { PublishError, publishContent, publishKey, publishScoring, publishTypes } from './publish';
 import { browserRenderer } from './render';
 import { confirmByFingerprints, toImporterDraft } from './scio/keyDraft';
+import { extractLayout } from './scio/layout';
 import { scioDraftSchema } from './scio/outputs';
+import { typeRanges, typesByNumber } from './scio/questionTypes';
+import { analyzeStructure } from './scio/structure';
 import { buildSyntheticPdf, syntheticDemoSections } from './synthetic/makeSyntheticPdf';
 import { DEFAULT_WORK_ROOT, workPaths } from './workdir';
 
@@ -37,6 +40,7 @@ Příkazy (v tomto pořadí):
   key-check         porovná draft SCIO s otisky (--fingerprints); vypíše jen počet a čísla otázek
   key-confirm       při ÚPLNÉ shodě s otisky zapíše key-confirmations.json (existující nepřepíše)
   publish-scoring   zapíše bodování z meta.json do publikovaného testu (obsah ani klíč nemění)
+  publish-types     zapíše typy úloh podle instrukcí v PDF (docs/) do publikovaného testu
   publish-key       po potvrzení každé otázky klíče publikuje ověřený answer-key.json
 `;
 
@@ -176,6 +180,25 @@ try {
       console.log(
         `Bodování ${test.scoring?.version} zapsáno: ${test.id} (contentVersion ${test.contentVersion} beze změny).`,
       );
+      break;
+    }
+    case 'publish-types': {
+      // Jen čistá část analýzy: pro typy se klíč nečte.
+      const { source } = JSON.parse(
+        await readFile(join(workRoot, 'scio', testId, 'clean.json'), 'utf8'),
+      ) as { source: { fileName: string; sha256: string } };
+      const pdf = new Uint8Array(await readFile(resolve('docs', source.fileName)));
+      const layout = await extractLayout(pdf, source.fileName);
+      if (layout.source.sha256 !== source.sha256)
+        throw new Error('PDF v docs/ se liší od toho, ze kterého vznikla analýza.');
+      const types = typesByNumber(analyzeStructure(layout));
+      const test = await publishTypes({ workRoot, publicDir, testId, allowSynthetic }, types);
+      const typed = [...types.values()].filter((t) => t !== null).length;
+      console.log(
+        `${testId}: typ má ${typed} z ${types.size} otázek (contentVersion ${test.contentVersion} beze změny).`,
+      );
+      for (const r of typeRanges(types))
+        console.log(`  ${r.from}–${r.to}: ${r.type ?? 'BEZ TYPU'}`);
       break;
     }
     case 'publish-key': {

@@ -428,3 +428,43 @@ export async function publishScoring(options: PublishOptions): Promise<TestDefin
   }
   return updated;
 }
+
+/**
+ * Zapíše do publikovaného `test.json` typy úloh (`topicId`) podle čísel otázek. Nic jiného se
+ * nemění: obsah, obrázky, klíč ani `contentVersion`. `null` = otázka zůstane bez typu.
+ */
+export async function publishTypes(
+  options: PublishOptions,
+  types: ReadonlyMap<number, string | null>,
+): Promise<TestDefinition> {
+  const { publicDir, testId } = options;
+  const errors: string[] = [];
+  const testPath = join(publicDir, 'tests', testId, 'test.json');
+  const test = await readParsed(testPath, parseTestDefinition, 'test.json', errors);
+  if (!test) throw new PublishError(errors);
+
+  const orders = flattenQuestions(test).map((q) => q.question.order);
+  if (orders.length !== types.size || !orders.every((n) => types.has(n)))
+    throw new PublishError(['Čísla otázek v testu a ve zdrojovém PDF si neodpovídají.']);
+
+  // Upravuje se surový JSON, aby se kromě `topicId` nezměnil ani tvar souboru.
+  const backup = await readFile(testPath, 'utf8');
+  const raw = JSON.parse(backup) as {
+    sections: Array<{ questions: Array<{ order: number; topicId?: string | null }> }>;
+  };
+  for (const section of raw.sections)
+    for (const question of section.questions) question.topicId = types.get(question.order) ?? null;
+  try {
+    await writeFile(testPath, `${JSON.stringify(raw, null, 2)}\n`, 'utf8');
+    const report = await validateContent(publicDir, { allowSynthetic: options.allowSynthetic });
+    if (!report.ok)
+      throw new PublishError(
+        report.issues.filter((i) => i.level === 'error').map((i) => `${i.path}: ${i.message}`),
+      );
+  } catch (error) {
+    await writeFile(testPath, backup, 'utf8');
+    throw error;
+  }
+  const updated = parseTestDefinition(raw);
+  return updated.ok ? updated.data : test;
+}
