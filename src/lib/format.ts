@@ -22,3 +22,9 @@ export function pluralQuestions(count: number): string {
 export function isSyntheticId(id: string): boolean {
   return id.startsWith('synthetic-');
 }
+
+const dateTime = new Intl.DateTimeFormat('cs', { dateStyle: 'medium', timeStyle: 'short' });
+export const formatDateTime = (ms: number): string => dateTime.format(ms);
+
+export const pluralAttempts = (count: number): string =>
+  `${count} ${count === 1 ? 'pokus' : count >= 2 && count <= 4 ? 'pokusy' : 'pokusů'}`;

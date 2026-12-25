@@ -44,7 +44,7 @@ const item = (patch: (t: TestDefinition) => void = () => {}): CatalogItem => {
 function open(path: string, entry = item(), strict = false) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const load = async () => [entry];
-  const services = { repository, locks, now: () => clock, loadKey };
+  const services = { repository, locks, now: () => clock, loadKey, download: vi.fn() };
   const app = (
     <ServicesContext.Provider value={services}>
       <ThemeProvider>

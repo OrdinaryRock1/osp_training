@@ -1,5 +1,6 @@
 import { PageContainer } from '../../components/layout/PageContainer';
 import { DevBadge, EmptyState, Panel } from '../../components/ui';
+import { BackupReminder } from '../backup/BackupReminder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 
 const STATS = [
@@ -15,6 +16,7 @@ export function DashboardPage() {
       <p>
         <DevBadge />
       </p>
+      <BackupReminder />
       <div className="grid gap-4 sm:grid-cols-3">
         {STATS.map((stat) => (
           <Panel key={stat.label} headingLevel={2} title={stat.label}>

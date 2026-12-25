@@ -1,6 +1,7 @@
 import { PageContainer } from '../../components/layout/PageContainer';
 import { ThemeSwitcher } from '../../components/layout/ThemeSwitcher';
 import { Panel } from '../../components/ui';
+import { BackupPanel } from '../backup/BackupPanel';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useTheme } from '../../hooks/useTheme';
 
@@ -20,10 +21,11 @@ export function SettingsPage() {
           </p>
         )}
       </Panel>
+      <BackupPanel />
       <Panel title="Lokální data">
         <p className="text-sm text-muted">
           Pokusy, odpovědi a nastavení se ukládají jen v tomto prohlížeči (IndexedDB). Žádná data se
-          neodesílají. Export a import zálohy a vymazání historie přijdou ve Fázi 5.
+          neodesílají.
         </p>
       </Panel>
     </PageContainer>

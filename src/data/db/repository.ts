@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   abandonAttempt,
   closeSection,
@@ -17,7 +16,15 @@ import {
   type AttemptResult,
 } from '../../domain/evaluation';
 import { formatIssues, parseVersioned } from '../../domain/parse';
-import { THEME_PREFERENCES, type ThemePreference } from '../../lib/theme';
+import { planMerge, type UserData } from '../../domain/backup';
+import {
+  backupMarkerSchema,
+  SETTINGS_SCHEMA_VERSION,
+  settingsSchema,
+  type AppSettings,
+  type BackupMarker,
+} from '../../domain/settings';
+import { timingSchema, type QuestionTiming } from '../../domain/timing';
 import {
   asPromise,
   openDatabase,
@@ -26,14 +33,7 @@ import {
   type OpenOptions,
 } from './database';
 
-export const SETTINGS_SCHEMA_VERSION = 1;
-export const settingsSchema = z.strictObject({
-  key: z.literal('app'),
-  schemaVersion: z.literal(SETTINGS_SCHEMA_VERSION),
-  theme: z.enum(THEME_PREFERENCES as [ThemePreference, ...ThemePreference[]]),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type AppSettings = z.output<typeof settingsSchema>;
+export { SETTINGS_SCHEMA_VERSION, settingsSchema, type AppSettings };
 
 /** Odpověď odmítly doménové kontroly (oddíl je ukončený nebo vypršel čas); opakování nepomůže. */
 export class ResponseRejectedError extends Error {
@@ -78,7 +78,21 @@ export interface Repository {
   saveResult(result: AttemptResult): Promise<AttemptResult>;
   loadSettings(): Promise<AppSettings | null>;
   saveSettings(settings: AppSettings): Promise<void>;
+  /** Vše pro zálohu v jedné transakci; `invalid` = poškozené záznamy, které v ní nebudou. */
+  exportData(): Promise<UserData & { invalid: number }>;
+  /** Zapíše ověřenou zálohu atomicky: buď celou, nebo vůbec. */
+  importData(data: UserData, mode: ImportMode): Promise<void>;
+  /** Smaže pokus s odpověďmi, časy a výsledkem. */
+  deleteAttempt(id: string): Promise<void>;
+  /** Smaže všechny dokončené a zahozené pokusy; rozpracované a nastavení zůstanou. */
+  clearHistory(): Promise<void>;
+  /** Úplný reset: všechna uživatelská data včetně nastavení. */
+  resetAll(): Promise<void>;
+  loadBackupMarker(): Promise<BackupMarker | null>;
+  saveBackupMarker(marker: BackupMarker): Promise<void>;
 }
+
+export type ImportMode = 'merge' | 'replace';
 
 const corrupt = (what: string, errors: string[]) =>
   new StorageError('corrupt', `${what} je poškozený nebo z jiné verze: ${errors.join(' ')}`);
@@ -124,7 +138,158 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
       return after;
     });
 
+  /** Záznamy ve store s časy; starší databáze ho nemá. */
+  const stores = async (...names: string[]) => {
+    const db = await open();
+    return names.filter((n) => db.objectStoreNames.contains(n));
+  };
+  const DATA_STORES = ['attempts', 'responses', 'results', 'timings'];
+
+  /** Smaže všechny záznamy jednoho pokusu uvnitř běžící transakce. */
+  const removeAttempt = async (tx: IDBTransaction, id: string) => {
+    const has = (n: string) => tx.objectStoreNames.contains(n);
+    await asPromise(tx.objectStore('attempts').delete(id));
+    await asPromise(tx.objectStore('results').delete(id));
+    for (const name of ['responses', 'timings']) {
+      if (!has(name)) continue;
+      const store = tx.objectStore(name);
+      for (const key of await asPromise(store.index('attemptId').getAllKeys(id)))
+        await asPromise(store.delete(key));
+    }
+  };
+
+  const readData = async (tx: IDBTransaction): Promise<UserData & { invalid: number }> => {
+    let invalid = 0;
+    const rows = async <T>(name: string, parse: (raw: unknown) => T | null): Promise<T[]> => {
+      if (!tx.objectStoreNames.contains(name)) return [];
+      const all: unknown[] = await asPromise(tx.objectStore(name).getAll());
+      return all.flatMap((raw) => {
+        const value = parse(raw);
+        if (value === null) invalid++;
+        return value === null ? [] : [value];
+      });
+    };
+    const attempts = await rows('attempts', (raw) => {
+      const r = parseAttempt(raw);
+      return r.ok ? r.data : null;
+    });
+    const known = new Set(attempts.map((a) => a.id));
+    const responses = await rows('responses', (raw) => {
+      const r = responseSchema.safeParse(raw);
+      return r.success && known.has(r.data.attemptId) ? r.data : null;
+    });
+    const timings = await rows('timings', (raw) => {
+      const r = timingSchema.safeParse(raw);
+      return r.success && known.has(r.data.attemptId) ? r.data : null;
+    });
+    const raw: unknown = await asPromise(tx.objectStore('settings').get('app'));
+    let settings: AppSettings | null = null;
+    if (raw !== undefined) {
+      const parsed = settingsSchema.safeParse(raw);
+      if (parsed.success) settings = parsed.data;
+      else invalid++;
+    }
+    return { settings, attempts, responses, timings, invalid };
+  };
+
+  const writeUnits = async (tx: IDBTransaction, data: UserData, ids: ReadonlySet<string>) => {
+    const put = async (name: string, rows: readonly (object | QuestionTiming)[]) => {
+      if (!tx.objectStoreNames.contains(name)) return;
+      for (const row of rows) await asPromise(tx.objectStore(name).put(row));
+    };
+    await put(
+      'attempts',
+      data.attempts.filter((a) => ids.has(a.id)),
+    );
+    await put(
+      'responses',
+      data.responses.filter((r) => ids.has(r.attemptId)),
+    );
+    await put(
+      'timings',
+      data.timings.filter((t) => ids.has(t.attemptId)),
+    );
+  };
+
   return {
+    exportData: async () =>
+      run(await stores('attempts', 'responses', 'timings', 'settings'), 'readonly', readData),
+
+    importData: async (data, mode) => {
+      await run(await stores(...DATA_STORES, 'settings'), 'readwrite', async (tx) => {
+        const local = await readData(tx);
+        const settings = tx.objectStore('settings');
+        const current: unknown = await asPromise(settings.get('app'));
+        if (mode === 'replace') {
+          if (local.invalid > 0)
+            throw new StorageError(
+              'corrupt',
+              'V prohlížeči jsou poškozené záznamy, které záloha nemůže obsahovat. Nahrazení by je smazalo, proto se neprovede. Použijte sloučení.',
+            );
+          // Výsledky shodných pokusů zůstanou; ostatní se po importu vyhodnotí znovu.
+          const same = new Set(
+            planMerge(local.attempts, data.attempts).keep.filter(
+              (id) =>
+                JSON.stringify(local.attempts.find((a) => a.id === id)) ===
+                JSON.stringify(data.attempts.find((a) => a.id === id)),
+            ),
+          );
+          const results = tx.objectStore('results');
+          for (const key of await asPromise(results.getAllKeys()))
+            if (!same.has(key as string)) await asPromise(results.delete(key));
+          for (const name of ['attempts', 'responses', 'timings'])
+            if (tx.objectStoreNames.contains(name)) await asPromise(tx.objectStore(name).clear());
+          await writeUnits(tx, data, new Set(data.attempts.map((a) => a.id)));
+          if (data.settings) await asPromise(settings.put(data.settings));
+          else await asPromise(settings.delete('app'));
+          return;
+        }
+        const plan = planMerge(local.attempts, data.attempts);
+        // Id obsazené poškozeným záznamem se nepřepisuje.
+        const taken = new Set(await asPromise(tx.objectStore('attempts').getAllKeys()));
+        const add = plan.add.filter((id) => !taken.has(id));
+        for (const id of plan.update) await removeAttempt(tx, id);
+        await writeUnits(tx, data, new Set([...add, ...plan.update]));
+        if (current === undefined && data.settings) await asPromise(settings.put(data.settings));
+      });
+    },
+
+    deleteAttempt: async (id) => {
+      await run(await stores(...DATA_STORES), 'readwrite', (tx) => removeAttempt(tx, id));
+    },
+
+    clearHistory: async () => {
+      await run(await stores(...DATA_STORES), 'readwrite', async (tx) => {
+        const rows: unknown[] = await asPromise(tx.objectStore('attempts').getAll());
+        for (const raw of rows) {
+          const parsed = parseAttempt(raw);
+          // Poškozený záznam se tady nemaže, o něm uživatel v seznamu neví.
+          if (parsed.ok && parsed.data.status !== 'in_progress')
+            await removeAttempt(tx, parsed.data.id);
+        }
+      });
+    },
+
+    resetAll: async () => {
+      const names = await stores(...DATA_STORES, 'settings');
+      await run(names, 'readwrite', async (tx) => {
+        for (const name of names) await asPromise(tx.objectStore(name).clear());
+      });
+    },
+
+    loadBackupMarker: () =>
+      run(['settings'], 'readonly', async (tx) => {
+        const raw: unknown = await asPromise(tx.objectStore('settings').get('backup'));
+        const parsed = backupMarkerSchema.safeParse(raw);
+        return parsed.success ? parsed.data : null;
+      }),
+
+    saveBackupMarker: async (marker) => {
+      await run(['settings'], 'readwrite', (tx) =>
+        asPromise(tx.objectStore('settings').put(backupMarkerSchema.parse(marker))),
+      );
+    },
+
     createAttempt: (attempt) =>
       run(['attempts'], 'readwrite', async (tx) => {
         const store = tx.objectStore('attempts');
