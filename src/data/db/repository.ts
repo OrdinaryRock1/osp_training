@@ -187,6 +187,14 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
       const r = timingSchema.safeParse(raw);
       return r.success && known.has(r.data.attemptId) ? r.data : null;
     });
+    // Výsledky jsou odvozené: poškozený se jen vynechá a nepočítá se mezi ztracená data.
+    const stored: unknown[] = tx.objectStoreNames.contains('results')
+      ? await asPromise(tx.objectStore('results').getAll())
+      : [];
+    const results = stored.flatMap((row) => {
+      const r = parseAttemptResult(row);
+      return r.ok && known.has(r.data.attemptId) ? [r.data] : [];
+    });
     const raw: unknown = await asPromise(tx.objectStore('settings').get('app'));
     let settings: AppSettings | null = null;
     if (raw !== undefined) {
@@ -194,7 +202,7 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
       if (parsed.success) settings = parsed.data;
       else invalid++;
     }
-    return { settings, attempts, responses, timings, invalid };
+    return { settings, attempts, responses, timings, results, invalid };
   };
 
   const writeUnits = async (tx: IDBTransaction, data: UserData, ids: ReadonlySet<string>) => {
@@ -218,11 +226,30 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
 
   return {
     exportData: async () =>
-      run(await stores('attempts', 'responses', 'timings', 'settings'), 'readonly', readData),
+      run(
+        await stores('attempts', 'responses', 'timings', 'results', 'settings'),
+        'readonly',
+        readData,
+      ),
 
     importData: async (data, mode) => {
       await run(await stores(...DATA_STORES, 'settings'), 'readwrite', async (tx) => {
         const local = await readData(tx);
+        /** Uložený výsledek (úplnější, se stavy po otázkách) se nikdy nepřepisuje. */
+        const restoreResults = async () => {
+          const store = tx.objectStore('results');
+          const attempts = tx.objectStore('attempts');
+          for (const result of data.results) {
+            const have: unknown = await asPromise(store.get(result.attemptId));
+            const mine = parseAttempt(await asPromise(attempts.get(result.attemptId)));
+            if (
+              have === undefined &&
+              mine.ok &&
+              mine.data.testContentVersion === result.testContentVersion
+            )
+              await asPromise(store.put(result));
+          }
+        };
         const settings = tx.objectStore('settings');
         const current: unknown = await asPromise(settings.get('app'));
         if (mode === 'replace') {
@@ -245,6 +272,7 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
           for (const name of ['attempts', 'responses', 'timings'])
             if (tx.objectStoreNames.contains(name)) await asPromise(tx.objectStore(name).clear());
           await writeUnits(tx, data, new Set(data.attempts.map((a) => a.id)));
+          await restoreResults();
           if (data.settings) await asPromise(settings.put(data.settings));
           else await asPromise(settings.delete('app'));
           return;
@@ -255,6 +283,7 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
         const add = plan.add.filter((id) => !taken.has(id));
         for (const id of plan.update) await removeAttempt(tx, id);
         await writeUnits(tx, data, new Set([...add, ...plan.update]));
+        await restoreResults();
         if (current === undefined && data.settings) await asPromise(settings.put(data.settings));
       });
     },

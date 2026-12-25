@@ -200,17 +200,18 @@ Každá akce se potvrzuje a neprovede se, když je dotčený pokus otevřený v 
 
 ```json
 {
-  "backupSchemaVersion": 1,
+  "backupSchemaVersion": 2,
   "exportedAt": "<ISO-8601>",
   "app": "scio-osp-practice",
   "settings": null,
   "attempts": [],
   "responses": [],
-  "timings": []
+  "timings": [],
+  "results": []
 }
 ```
 
-Záloha neobsahuje výsledky vyhodnocení (dopočítají se), správné odpovědi ani obsah testů. Import soubor nejdřív celý ověří (nejvýš 20 MB, novější verzi odmítne), ukáže souhrn a nabídne sloučení bez duplicit nebo nahrazení. Před nahrazením se stáhne záloha současných dat. Zápis je jedna transakce.
+Od verze 2 obsahuje `results`: uložené součty celých testů a oddílů **bez stavů po otázkách** (`outcomes` se neexportují a soubor s nimi se odmítne). U pokusu ze starší verze obsahu je nejde spočítat znovu. Součty výběrů otázek se neexportují, dopočítají se. Import nikdy nepřepíše uložený výsledek. Soubor verze 1 (bez `results`) se importuje dál. Záloha neobsahuje správné odpovědi ani obsah testů. Import soubor nejdřív celý ověří (nejvýš 20 MB, novější verzi odmítne), ukáže souhrn a nabídne sloučení bez duplicit nebo nahrazení. Před nahrazením se stáhne záloha současných dat. Zápis je jedna transakce.
 
 ## 8. Validace a ochrana dat
 

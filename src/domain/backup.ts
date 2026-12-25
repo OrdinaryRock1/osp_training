@@ -1,16 +1,23 @@
 import { z } from 'zod';
-import { parseAttempt, responseSchema, type Attempt, type QuestionResponse } from './attempt';
+import {
+  isSelectionMode,
+  parseAttempt,
+  responseSchema,
+  type Attempt,
+  type QuestionResponse,
+} from './attempt';
+import { attemptResultSchema, type AttemptResult } from './evaluation';
 import { isoDateTime } from './ids';
 import { formatIssues } from './parse';
 import { settingsSchema, type AppSettings } from './settings';
 import { timingSchema, type QuestionTiming } from './timing';
 
 /**
- * Záloha uživatelských dat: pokusy, odpovědi, časy a nastavení. Správné odpovědi ani výsledky
- * vyhodnocení v ní nejsou (z výsledku a vlastní odpovědi by šly správné odpovědi dopočítat);
- * po importu se vyhodnotí znovu z klíče.
+ * Záloha uživatelských dat: pokusy, odpovědi, časy, nastavení a (od verze 2) uložené SOUČTY
+ * výsledků celých testů a oddílů, protože u starší verze obsahu je nejde spočítat znovu. Správné
+ * odpovědi ani stavy po otázkách v ní nejsou (s vlastní odpovědí by šly odpovědi klíče dopočítat).
  */
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
 export const BACKUP_APP = 'scio-osp-practice';
 export const BACKUP_LIMITS = {
   bytes: 20 * 1024 * 1024,
@@ -18,6 +25,8 @@ export const BACKUP_LIMITS = {
   responses: 200_000,
   timings: 200_000,
 };
+/** Výsledek v záloze: bez stavů po otázkách. Soubor, který je obsahuje, se odmítne. */
+const storedTotalsSchema = attemptResultSchema.omit({ outcomes: true });
 /** Po tolika dokončených pokusech od poslední zálohy se připomene další. */
 export const BACKUP_REMINDER_AFTER = 5;
 
@@ -26,6 +35,7 @@ export interface UserData {
   attempts: Attempt[];
   responses: QuestionResponse[];
   timings: QuestionTiming[];
+  results: AttemptResult[];
 }
 export interface Backup extends UserData {
   app: typeof BACKUP_APP;
@@ -35,12 +45,14 @@ export interface Backup extends UserData {
 
 const envelopeSchema = z.strictObject({
   app: z.literal(BACKUP_APP),
-  backupSchemaVersion: z.literal(BACKUP_SCHEMA_VERSION),
+  backupSchemaVersion: z.union([z.literal(1), z.literal(BACKUP_SCHEMA_VERSION)]),
   exportedAt: isoDateTime,
   settings: z.unknown(),
   attempts: z.array(z.unknown()).max(BACKUP_LIMITS.attempts),
   responses: z.array(z.unknown()).max(BACKUP_LIMITS.responses),
   timings: z.array(z.unknown()).max(BACKUP_LIMITS.timings),
+  /** Verze 1 výsledky neměla. */
+  results: z.array(z.unknown()).max(BACKUP_LIMITS.attempts).optional(),
 });
 
 export function createBackup(data: UserData, now: number): Backup {
@@ -52,7 +64,20 @@ export function createBackup(data: UserData, now: number): Backup {
     attempts: data.attempts,
     responses: data.responses,
     timings: data.timings,
+    results: exportedTotals(data),
   };
+}
+
+/** Jen celé testy a oddíly: součet malého výběru otázek by prozradil, co bylo správně. */
+function exportedTotals({ attempts, results }: UserData): AttemptResult[] {
+  const scored = new Set(attempts.filter((a) => !isSelectionMode(a.mode)).map((a) => a.id));
+  return results
+    .filter((r) => scored.has(r.attemptId))
+    .map((r) => {
+      const totals = { ...r };
+      delete totals.outcomes;
+      return totals;
+    });
 }
 
 export const serializeBackup = (backup: Backup): string => JSON.stringify(backup);
@@ -140,6 +165,23 @@ export function parseBackup(text: string): BackupParse {
     timings.set(key, t);
   });
 
+  const results = new Map<string, AttemptResult>();
+  (file.results ?? []).forEach((item, i) => {
+    const parsed = storedTotalsSchema.safeParse(item);
+    if (!parsed.success) return add(`Výsledek ${i + 1}: neplatný záznam.`);
+    const r = parsed.data;
+    const attempt = attempts.get(r.attemptId);
+    if (
+      !attempt ||
+      !finished(attempt) ||
+      attempt.testId !== r.testId ||
+      attempt.testContentVersion !== r.testContentVersion ||
+      results.has(r.attemptId)
+    )
+      return add(`Výsledek ${i + 1}: nepatří k odevzdanému pokusu v záloze nebo se opakuje.`);
+    results.set(r.attemptId, r);
+  });
+
   if (errors.length) return fail(...errors);
   return {
     ok: true,
@@ -151,6 +193,7 @@ export function parseBackup(text: string): BackupParse {
       attempts: [...attempts.values()],
       responses: [...responses.values()],
       timings: [...timings.values()],
+      results: [...results.values()],
     },
   };
 }

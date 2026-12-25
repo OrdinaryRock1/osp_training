@@ -13,6 +13,7 @@ import { groupStats, statisticsFacts, trend, weakest } from '../domain/statistic
 import type { OptionLabel, TestDefinition } from '../domain/testDefinition';
 import { makeLocks, makeScoredTest, makeTimedKey } from '../test/fixtures';
 import { clearHistory } from './deleteData';
+import { createBackup, parseBackup, serializeBackup } from '../domain/backup';
 import { evaluateFinished } from './evaluateFinished';
 import { loadHistory } from './history';
 
@@ -373,4 +374,67 @@ describe('pokus ze starší verze obsahu', () => {
     expect(h.entries[0]).toMatchObject({ outdated: true, score: { correct: 3, total: 5 } });
     expect(statisticsFacts(h.entries, h.attempts, false)).toEqual([]);
   });
+
+  it.each([1, 2])('záloha verze %s: reset a import zachovají pokus', async (version) => {
+    await played();
+    await history();
+    const before = (await after()).entries[0]!;
+    const { invalid, ...data } = await repository.exportData();
+    expect(invalid).toBe(0);
+    const file: Record<string, unknown> = JSON.parse(serializeBackup(createBackup(data, clock)));
+    expect(JSON.stringify(file)).not.toContain('outcome');
+    if (version === 1) {
+      file.backupSchemaVersion = 1;
+      delete file.results;
+    }
+    const parsed = parseBackup(JSON.stringify(file));
+    if (!parsed.ok) throw new Error(parsed.errors.join(' '));
+    await repository.resetAll();
+    await repository.importData(parsed.backup, 'merge');
+
+    const h = await after();
+    expect(h.entries[0]).toMatchObject({ outdated: true });
+    expect(h.entries[0]!.questions.find((q) => q.questionId === 'tq-5')!.superseded).toBe(true);
+    expect(wrong(h.entries)).toEqual(['tq-1']);
+    // Verze 1 uložený výsledek neměla, takže zbývá jen přepočet nezměněných otázek.
+    if (version === 2) expect(h.entries[0]!.points).toEqual(before.points);
+    else expect(h.entries[0]).toMatchObject({ points: null, score: { correct: 3, total: 4 } });
+  });
+
+  it('import nepřepíše úplnější uložený výsledek', async () => {
+    await played();
+    await history();
+    const { invalid, ...data } = await repository.exportData();
+    const parsed = parseBackup(serializeBackup(createBackup(data, clock + invalid)));
+    if (!parsed.ok) throw new Error(parsed.errors.join(' '));
+    for (const mode of ['merge', 'replace'] as const) {
+      await repository.importData(parsed.backup, mode);
+      expect((await repository.loadResult('a1'))?.outcomes).toHaveLength(5);
+    }
+  });
+
+  it.each(['běžící pokus', 'chyba klíče'])(
+    'hlášení o starší verzi a uložený součet nezmizí: %s',
+    async (problem) => {
+      await played();
+      await history();
+      const loaded = (await repository.loadAttempt('a1'))!;
+      loadKey.mockClear();
+      if (problem === 'běžící pokus') await repository.createAttempt(full('run'));
+      else loadKey.mockRejectedValue(new Error('síť'));
+      const e = await evaluateFinished(
+        { ...services(), revisions },
+        loaded.attempt,
+        loaded.responses,
+        newerItems[0] as ValidCatalogItem,
+      );
+      expect(e).toMatchObject({
+        status: 'outdated',
+        stored: { total: { correct: 3 } },
+        evaluation: null,
+      });
+      expect(e.status === 'outdated' && e.reason).toBeTruthy();
+      expect(loadKey).toHaveBeenCalledTimes(problem === 'běžící pokus' ? 0 : 1);
+    },
+  );
 });

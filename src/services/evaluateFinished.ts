@@ -37,7 +37,13 @@ export type FinishedEvaluation =
   | { status: 'waiting'; runningId: string }
   | { status: 'failed'; message: string }
   /** Pokus ze starší verze obsahu: uložený součet a rozbor jen nezměněných otázek. */
-  | { status: 'outdated'; stored: AttemptResult | null; evaluation: SelectionEvaluation | null }
+  | {
+      status: 'outdated';
+      stored: AttemptResult | null;
+      evaluation: SelectionEvaluation | null;
+      /** Proč chybí rozbor po otázkách. */
+      reason: string | null;
+    }
   /** Výběr otázek z jednoho i více testů: bez bodů. */
   | { status: 'selection'; evaluation: SelectionEvaluation; saveError: string | null }
   | {
@@ -139,7 +145,10 @@ async function evaluateFinishedSelection(
   }
 }
 
-/** Uložený výsledek se jen čte; nic se nepřepisuje. */
+/**
+ * Uložený výsledek se jen čte; nic se nepřepisuje. Hlášení o starší verzi a uložený součet klíč
+ * nepotřebují, takže se ukážou, i když klíč zrovna nejde načíst.
+ */
 async function evaluateOutdated(
   { repository, loadKey, now, revisions }: EvaluationServices,
   attempt: Attempt,
@@ -152,27 +161,34 @@ async function evaluateOutdated(
   } catch {
     // poškozený výsledek se jen neukáže
   }
+  const without = (reason: string | null): FinishedEvaluation => ({
+    status: 'outdated',
+    stored,
+    evaluation: null,
+    reason,
+  });
+  if (
+    item.test.answerKey?.status !== 'verified' ||
+    !hasRevision(item.id, attempt.testContentVersion, item.test.contentVersion, revisions)
+  )
+    return without(null);
   try {
     const locked = lockedTests((await repository.listAttempts()).attempts, now());
-    const running = locked.get(attempt.testId);
-    if (running !== undefined) return { status: 'waiting', runningId: running };
-    if (
-      item.test.answerKey?.status !== 'verified' ||
-      !hasRevision(item.id, attempt.testContentVersion, item.test.contentVersion, revisions)
-    )
-      return { status: 'outdated', stored, evaluation: null };
+    if (locked.has(attempt.testId))
+      return without('Rozbor po úlohách bude dostupný, až doběhne pokus tohoto testu.');
     const key = await loadKey(item);
     // Jiný klíč než ten, kterým vznikl uložený výsledek: rozbor by s ním nesouhlasil.
     if (!checkAnswerKey(item.test, key).usable || (stored && stored.keyVersion !== key.keyVersion))
-      return { status: 'outdated', stored, evaluation: null };
+      return without('Klíč se od vyhodnocení změnil, rozbor po úlohách není k dispozici.');
     const sources = new Map([[item.id, { test: item.test, key }]]);
     const evaluation = evaluateSelection(attempt, responses, sources, revisions);
     return {
       status: 'outdated',
       stored,
       evaluation: evaluation.questions.length ? evaluation : null,
+      reason: null,
     };
   } catch (error) {
-    return { status: 'failed', message: text(error) };
+    return without(`Rozbor po úlohách se nepodařilo načíst. ${text(error)}`);
   }
 }

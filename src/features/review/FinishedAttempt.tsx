@@ -117,6 +117,7 @@ function Result({
             Tento pokus vznikl ve starší verzi testu. Od té doby se některé otázky změnily; ty se z
             tohoto pokusu nezobrazují a nepočítají do chybných otázek ani statistik.
           </p>
+          {e.reason && <p className="mt-2 text-sm text-muted">{e.reason}</p>}
           {e.stored ? (
             <p className="mt-3 text-sm font-semibold">
               Uložený výsledek: správně {e.stored.total.correct}, špatně {e.stored.total.wrong},

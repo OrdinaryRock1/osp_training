@@ -63,11 +63,11 @@ const errorsOf = (text: string) => {
 };
 
 describe('záloha tam a zpět', () => {
-  it('zachová pokusy, odpovědi i nastavení a neobsahuje klíč ani výsledky', async () => {
+  it('zachová pokusy, odpovědi i nastavení a neobsahuje klíč ani stavy po otázkách', async () => {
     const source = await filled();
     const backup = await exported(source);
     const text = serializeBackup(backup);
-    expect(text).not.toMatch(/keyVersion|outcome|correct/);
+    expect(text).not.toMatch(/outcome|answerKey/);
     const target = repo();
     await target.importData(parsed(JSON.parse(text)), 'replace');
     expect(await exported(target)).toEqual(backup);
