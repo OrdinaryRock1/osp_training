@@ -274,7 +274,7 @@ Označení k návratu je samostatný boolean. Stav otázky v navigačním archu 
 - `full_test`: všechny oddíly v definovaném pořadí, každý se svým limitem;
 - `section`: jeden vybraný oddíl s limitem;
 - `untimed_practice`: jeden vybraný oddíl bez limitu;
-- `random_practice` a `wrong_answers`: výběr otázek z jednoho i více testů bez limitu a bez bodů (stránka Procvičovat). Otázka se ukazuje celým obrázkem, takže má společný text i obě skupiny možností.
+- `random_practice` a `wrong_answers`: výběr otázek z jednoho i více testů bez limitu a bez bodů (stránka Procvičování, v nabídce „Procvičit“). Otázka se ukazuje celým obrázkem, takže má společný text i obě skupiny možností.
 
 Časované režimy vyžadují ověřený limit (`timeLimitSeconds` není `null`). Test s `metadata.verified: false` nelze spustit v žádném režimu.
 
@@ -286,7 +286,7 @@ U náhodného výběru uložit skutečně vybraný seznam ID otázek do pokusu, 
 
 Stav úlohy je `correct`, `wrong`, `unanswered` nebo `incomplete`. Úloha s více skupinami možností je jedna úloha: všechny skupiny správně = správně, všechny vyplněné a aspoň jedna špatně = špatně, jen část vyplněná = neúplná. U květnových testů je pravidlo pro úlohy 7–9 **podle neoficiálního zdroje**. Skóre se sčítá v celých třetinách a zaokrouhluje se až při zobrazení.
 
-**Kdy se klíč načte** (`src/services/evaluateFinished.ts`): jen u odevzdaného pokusu, po kontrole všeho, co jde zjistit bez klíče, a jen když neběží ani není v pauze jiný pokus s otázkou z téhož testu; stav se ověřuje těsně před každým načtením. Během testu, v pauze mezi oddíly, v katalogu ani v seznamu výsledků se klíč nestahuje.
+**Kdy se klíč načte** (`src/services/evaluateFinished.ts`): jen u odevzdaného pokusu, po kontrole všeho, co jde zjistit bez klíče, a jen když neběží ani není v pauze jiný pokus s otázkou z téhož testu; stav se ověřuje těsně před každým načtením. Během testu, v pauze mezi oddíly ani v katalogu se klíč nestahuje. Dashboard, Výsledky a Procvičování (`src/services/history.ts`) načítají klíče jen pro dokončené pokusy a jen u testů, z nichž neběží ani není v pauze žádná otázka.
 
 UI ukazuje správné, špatné, nezodpovězené a neúplné úlohy, podíl správných (ze všech úloh pokusu) a **hrubé skóre**, celkem i po oddílech. Hrubé skóre není oficiální výsledek; percentil ani šance na přijetí se nepočítají. Rozbor pokus jen čte; opakování testu nebo oddílu založí nový pokus.
 
@@ -307,7 +307,7 @@ Exportovat verzovaný JSON balíček obsahující:
 - pokusy a odpovědi;
 - případná uživatelská metadata.
 
-Definice testů a obrázky nejsou součástí uživatelské zálohy, protože jsou statickými soubory aplikace. Při importu validovat strukturu, verzi, typy, limity velikosti a vazby na známá ID testů/otázek. Neznámé testy zachovat jen tehdy, pokud je datový model bezpečně podporuje; jinak import odmítnout s jasným vysvětlením.
+Definice testů a obrázky nejsou součástí uživatelské zálohy, protože jsou statickými soubory aplikace. Při importu validovat strukturu, verzi, typy, limity velikosti a vazby na známá ID testů/otázek. Pokusy testů, které katalog nemá, se uloží, ale nepůjdou vyhodnotit; souhrn před importem na to upozorní.
 
 Import nesmí bez potvrzení přepsat existující data. Nabídnout bezpečnou strategii: sloučit bez duplicit podle ID nebo nahradit všechna uživatelská data. Před nahrazením vytvořit export stávajících dat, pokud je to technicky možné.
 

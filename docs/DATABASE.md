@@ -140,10 +140,15 @@ interface AttemptResult {
   evaluatedAt: number;
   total: Tally;
   sections: Array<{ sectionId: string; tally: Tally }>;
+  /** Od Fáze 5: stav po otázkách, bez písmen odpovědí. */
+  outcomes?: Array<{
+    questionId: string;
+    outcome: 'correct' | 'wrong' | 'unanswered' | 'incomplete';
+  }>;
 }
 ```
 
-Výsledek vznikne při otevření odevzdaného pokusu, i dodatečně, když klíč nebo bodování přibyly později. Zápis v jedné transakci ověří, že je pokus odevzdaný a verze obsahu sedí. Výsledek se stejnou verzí klíče i bodování zůstane původní (dvojí odevzdání, dvě záložky); po změně verze se přepočítá. Správné odpovědi se do databáze neukládají, rozbor je bere z klíče při každém otevření. Procento se neukládá, dopočítává se.
+Výsledek vznikne při otevření odevzdaného pokusu, i dodatečně, když klíč nebo bodování přibyly později. Zápis v jedné transakci ověří, že je pokus odevzdaný a verze obsahu sedí. Výsledek se stejnou verzí klíče i bodování zůstane původní (dvojí odevzdání, dvě záložky); po změně verze se přepočítá. Výsledek s méně stavy po otázkách úplnější nikdy nepřepíše. Správné odpovědi se do databáze neukládají, rozbor je bere z klíče při každém otevření. Procento se neukládá, dopočítává se.
 
 ### Settings
 

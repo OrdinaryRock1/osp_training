@@ -65,6 +65,8 @@ Importní nástroj je lokální vývojářská utilita a spouští se příkazem
 
 Publikační příkazy zapisují do `public/` jen povolené soubory, výstup validují stejnými schématy jako aplikace a při chybě vrátí změny zpět. Přidání testu nevyžaduje úpravu komponent ani aplikační logiky.
 
+Typy úloh doplní po publikaci `npm run importer -- publish-types <test-id>`. `publish-content` typy vynuluje, takže po `publish-content --replace` je potřeba příkaz spustit znovu.
+
 ### Analýza skutečných SCIO PDF (Fáze 2b)
 
 `npm run scio -- docs` (nebo cesta k jednomu PDF; `--no-render` vynechá PNG) rozebere PDF v `docs/` a zapíše do `tools/work/scio/<id>/` (gitignored): `clean.json` (čistá část bez označení odpovědí), `answer-key.draft.json` (**spoiler**, jen kandidáti), `analysis.json`, `review/content-review.html` (bez kandidátů), `review/key-review.html` (**prozrazuje odpovědi**), šablony potvrzení a `questions/q-NN.png`. Nic se nepublikuje do `public/`. Otázky s maticí, grafem, tabulkou nebo vzorcem mají v analýze stav `manual`; v mostu se z nich dělají automatické výřezy. Výsledky a návrh datového modelu: `docs/PDF_ANALYSIS.md`.
