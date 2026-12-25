@@ -152,13 +152,13 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 ## Fáze 5 — Statistiky, historie a zálohy
 
 ### Úkoly
-- [ ] Implementovat historii pokusů.
-- [ ] Implementovat dashboard a graf vývoje výsledků pomocí Recharts.
-- [ ] Implementovat statistiky oddílů a průměrný čas na otázku.
-- [ ] Implementovat slabší oblasti pouze při dostupných ověřených topic metadatech.
-- [ ] Implementovat opakování chybných otázek.
-- [ ] Implementovat export a import zálohy s validací a potvrzením.
-- [ ] Implementovat vymazání historie a úplný reset odděleně.
+- [x] Migrace databáze na verzi 3 (jen přidává store `timings`), ověřená na datech z Fáze 4.
+- [x] Export a import verzované zálohy: ověření celého souboru, souhrn, sloučení nebo nahrazení, atomický zápis, připomenutí po 5 dokončených pokusech.
+- [x] Historie pokusů s filtry, rozborem, smazáním pokusu a celé historie; úplný reset v Nastavení.
+- [x] Typy úloh z instrukcí skupin (`publish-types`), `contentVersion` beze změny. Úlohy 34–39 všech devíti testů zůstávají bez typu (nad nimi je jen pokyn oddílu).
+- [x] Dashboard a grafy (Recharts), oddíly, typy úloh, nejslabší typy, „jen první pokusy“.
+- [x] Měření času na otázku; starší pokusy jsou „neměřeno“.
+- [x] Procvičování chybných otázek a náhodný výběr z více testů.
 
 ### Akceptační kritéria
 - Historie pokusů a statistiky se po reloadu a restartu prohlížeče zobrazí ze stejných dat (repository je z Fáze 3).

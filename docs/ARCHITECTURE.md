@@ -274,7 +274,7 @@ Označení k návratu je samostatný boolean. Stav otázky v navigačním archu 
 - `full_test`: všechny oddíly v definovaném pořadí, každý se svým limitem;
 - `section`: jeden vybraný oddíl s limitem;
 - `untimed_practice`: jeden vybraný oddíl bez limitu;
-- `random_practice` a `wrong_answers`: zatím neimplementováno (Fáze 5).
+- `random_practice` a `wrong_answers`: výběr otázek z jednoho i více testů bez limitu a bez bodů (stránka Procvičovat). Otázka se ukazuje celým obrázkem, takže má společný text i obě skupiny možností.
 
 Časované režimy vyžadují ověřený limit (`timeLimitSeconds` není `null`). Test s `metadata.verified: false` nelze spustit v žádném režimu.
 
@@ -286,19 +286,17 @@ U náhodného výběru uložit skutečně vybraný seznam ID otázek do pokusu, 
 
 Stav úlohy je `correct`, `wrong`, `unanswered` nebo `incomplete`. Úloha s více skupinami možností je jedna úloha: všechny skupiny správně = správně, všechny vyplněné a aspoň jedna špatně = špatně, jen část vyplněná = neúplná. U květnových testů je pravidlo pro úlohy 7–9 **podle neoficiálního zdroje**. Skóre se sčítá v celých třetinách a zaokrouhluje se až při zobrazení.
 
-**Kdy se klíč načte** (`src/services/evaluateFinished.ts`): jen u odevzdaného pokusu, po kontrole všeho, co jde zjistit bez klíče, a jen když neběží ani není v pauze jiný pokus téhož testu. Během testu, v pauze mezi oddíly, v katalogu ani v seznamu výsledků se klíč nestahuje.
+**Kdy se klíč načte** (`src/services/evaluateFinished.ts`): jen u odevzdaného pokusu, po kontrole všeho, co jde zjistit bez klíče, a jen když neběží ani není v pauze jiný pokus s otázkou z téhož testu; stav se ověřuje těsně před každým načtením. Během testu, v pauze mezi oddíly, v katalogu ani v seznamu výsledků se klíč nestahuje.
 
 UI ukazuje správné, špatné, nezodpovězené a neúplné úlohy, podíl správných (ze všech úloh pokusu) a **hrubé skóre**, celkem i po oddílech. Hrubé skóre není oficiální výsledek; percentil ani šance na přijetí se nepočítají. Rozbor pokus jen čte; opakování testu nebo oddílu založí nový pokus.
 
 ## 8. Statistiky
 
-Statistiky jsou odvozeny z uložených pokusů a musí respektovat dostupnost klíče:
-- úspěšnost: pouze vyhodnotitelné pokusy;
-- výsledky podle oddílu: jen oddíly s vyhodnotitelnými daty;
-- průměrný čas: jen z platných časových záznamů;
-- slabá témata: pouze pokud otázky mají ověřené `topicId` a dostatečný počet vyhodnotitelných odpovědí.
+Pravidla jsou v `docs/DATABASE.md`, oddíl 9. Typ úlohy (`topicId`) vzniká příkazem `npm run importer -- publish-types <test-id>` z instrukce skupiny v PDF (`tools/importer/scio/questionTypes.ts`), ne z obsahu úlohy, a nemění `contentVersion`.
 
-Zobrazení prázdného grafu nebo stavu „Zatím není dost dat“ je správnější než zavádějící nula.
+Čas na otázku se přičítá jen, když je otázka zobrazená a dokument viditelný; mezera delší než 2 s (uspání) se nepočítá. Zapisuje se každých 5 s a při ukončení oddílu.
+
+Grafy kreslí Recharts, načítaný až s Dashboardem. Percentil se nepočítá.
 
 ## 9. Import a export
 

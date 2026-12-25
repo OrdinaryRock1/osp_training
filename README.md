@@ -125,7 +125,7 @@ Produkční build bude možné publikovat na statickém hostingu. Je nutné nast
 
 ## Lokální data a zálohy
 
-Pokusy a nastavení jsou uloženy v IndexedDB konkrétního prohlížeče a zařízení. Vymazání dat webu/prohlížeče může tato data odstranit. Proto bude součástí aplikace export a import verzované JSON zálohy. Statické obrázky a definice testů nejsou součástí uživatelské zálohy; patří do projektu.
+Pokusy a nastavení jsou uloženy v IndexedDB konkrétního prohlížeče a zařízení. Vymazání dat webu/prohlížeče může tato data odstranit. Zálohu stáhnete i obnovíte v Nastavení; aplikace ji připomene po každých 5 dokončených pokusech. Statické obrázky a definice testů nejsou součástí uživatelské zálohy; patří do projektu.
 
 ## Design reference
 
