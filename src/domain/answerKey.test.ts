@@ -280,6 +280,84 @@ describe('otázky se skupinami možností (A–D + E–H)', () => {
     }
   });
 
+  describe('potvrzení po skupinách', () => {
+    interface Slot {
+      questionId: string;
+      answer: string;
+      groupId?: string;
+    }
+    const slot = (questionId: string, answer: string, groupId?: string): Slot => ({
+      questionId,
+      ...(groupId ? { groupId } : {}),
+      answer,
+    });
+    const slots = (id: string) => [
+      slot(id, 'B', 'g1'),
+      slot(id, 'G', 'g2'),
+      ...['sq-1', 'sq-2', 'sq-3'].filter((q) => q !== id).map((q) => slot(q, 'B')),
+    ];
+    const buildWith = (edit: (items: Slot[], id: string) => Slot[]) => {
+      const { t, id } = grouped();
+      const draft = parseDraft({
+        schemaVersion: 1,
+        testId: t.id,
+        generatedAt: '2026-01-01T00:00:00Z',
+        candidates: slots(id).map(({ answer, ...rest }) => ({
+          ...rest,
+          state: 'candidate',
+          candidate: answer,
+          boldOptions: [answer],
+          signals: [],
+        })),
+      });
+      const confirmations = parseKeyConfirmations({
+        schemaVersion: 1,
+        testId: t.id,
+        items: edit(slots(id), id).map((x) => ({ decision: 'confirmed', ...x })),
+      });
+      if (!draft.ok || !confirmations.ok) throw new Error('neplatná syntetická data');
+      const result = buildVerifiedKey({
+        test: t,
+        draft: draft.data,
+        confirmations: confirmations.data,
+        keyVersion: 'k1',
+        now: new Date('2026-01-01'),
+      });
+      return { result, t, id };
+    };
+
+    it('každá skupina potvrzená → použitelný klíč s odpovědí za skupinu', () => {
+      const { result, t, id } = buildWith((items) => items);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.key.answers[id]).toEqual({ g1: 'B', g2: 'G' });
+      expect(checkAnswerKey(t, result.key).usable).toBe(true);
+    });
+
+    it('část skupin, cizí skupina, písmeno z jiné skupiny ani odpověď bez skupiny neprojdou', () => {
+      const edits: Array<(items: Slot[], id: string) => Slot[]> = [
+        (items) => items.slice(1),
+        (items, id) => [...items, slot(id, 'A', 'g3')],
+        (items, id) => [slot(id, 'G', 'g1'), ...items.slice(1)],
+        (items, id) => [slot(id, 'B'), ...items.slice(2)],
+        (items) => items.map((x) => (x.groupId === 'g2' ? { ...x, answer: 'H' } : x)),
+      ];
+      for (const edit of edits) expect(buildWith(edit).result.ok).toBe(false);
+    });
+
+    it('chyby nikdy neprozradí písmeno odpovědi', () => {
+      const { result } = buildWith((items) => items.map((x) => ({ ...x, answer: 'H' })));
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.errors.join(' ')).not.toMatch(/\b[A-H]\b/);
+      const { t, id } = grouped();
+      for (const bad of ['B', { g1: 'H', g2: 'A' }])
+        expect(checkAnswerKey(t, key(id, bad)).reasons.join(' ')).not.toMatch(/\b[A-H]\b/);
+      expect(checkAnswerKey(verifiedTest(), key('sq-1', 'H')).reasons.join(' ')).not.toMatch(
+        /\b[A-H]\b/,
+      );
+    });
+  });
+
   it('odpovědi po skupinách u otázky bez skupin nejsou použitelné', () => {
     expect(checkAnswerKey(verifiedTest(), key('sq-1', { g1: 'A' })).usable).toBe(false);
   });

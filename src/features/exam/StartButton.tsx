@@ -28,6 +28,7 @@ export function StartButton({
   attempts,
   label,
   variant,
+  showSection = false,
 }: {
   test: TestDefinition;
   mode: AttemptMode;
@@ -36,6 +37,8 @@ export function StartButton({
   attempts: readonly Attempt[];
   label: string;
   variant?: ButtonVariant;
+  /** Název oddílu ukáže i na tlačítku. */
+  showSection?: boolean;
 }) {
   const { repository, locks, now } = useServices();
   const navigate = useNavigate();
@@ -44,11 +47,12 @@ export function StartButton({
   const [error, setError] = useState<string | null>(null);
   const problem = startProblem(test, mode, section?.id ?? null);
   const name = section ? `${label}: ${section.title}` : label;
+  const text = showSection ? name : label;
 
   if (problem)
     return (
       <Button disabled title={PROBLEMS[problem]} aria-label={name}>
-        {label}
+        {text}
       </Button>
     );
 
@@ -92,7 +96,7 @@ export function StartButton({
   return (
     <>
       <Button variant={variant} aria-label={name} onClick={onClick}>
-        {running ? 'Pokračovat' : label}
+        {running ? `Pokračovat${showSection && section ? `: ${section.title}` : ''}` : text}
       </Button>
       <Dialog
         open={open}

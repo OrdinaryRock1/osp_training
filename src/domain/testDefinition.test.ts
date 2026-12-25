@@ -1,4 +1,4 @@
-import { rawTestJson } from '../test/fixtures';
+import { makeScoring, makeTimedTest, rawTestJson } from '../test/fixtures';
 import {
   contentFingerprint,
   countQuestions,
@@ -54,9 +54,29 @@ describe('parseTestDefinition', () => {
     ).toBe(false);
   });
 
-  it('odmítne jakoukoli hodnotu bodování kromě null', () => {
-    expect(mutate((r) => (r.scoring = { correct: 1, wrong: -0.25 })).ok).toBe(false);
+  it('bodování: jen úplná pravidla v celých třetinách, nebo null', () => {
+    const ok = makeScoring();
     expect(mutate((r) => (r.scoring = null)).ok).toBe(true);
+    expect(mutate((r) => (r.scoring = ok)).ok).toBe(true);
+    for (const bad of [
+      { correct: 1, wrong: -0.25 },
+      { ...ok, wrong: -1 / 3 },
+      { ...ok, wrong: 1 },
+      { ...ok, version: undefined },
+      { ...ok, bonus: 1 },
+    ])
+      expect(mutate((r) => (r.scoring = bad)).ok).toBe(false);
+  });
+
+  it('test se skupinami možností potřebuje pravidlo pro skupiny', () => {
+    const raw = (scoring: unknown) => JSON.parse(JSON.stringify({ ...makeTimedTest(), scoring }));
+    expect(parseTestDefinition(raw(makeScoring())).ok).toBe(true);
+    expect(parseTestDefinition(raw(makeScoring({ multiGroup: null }))).ok).toBe(false);
+  });
+
+  it('změna bodování nemění otisk obsahu', () => {
+    const a = makeTimedTest();
+    expect(contentFingerprint({ ...a, scoring: makeScoring() })).toBe(contentFingerprint(a));
   });
 
   it('odmítne nebezpečné cesty k obrázkům', () => {

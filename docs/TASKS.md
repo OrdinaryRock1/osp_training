@@ -69,14 +69,14 @@ Ověřeno 21. 12. 2026 (unit a integrační testy, `npm run build` včetně `val
 
 ## Fáze 2b — Zpracování skutečných SCIO PDF
 
-Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsledky v `docs/PDF_ANALYSIS.md`). Schválen model 1–2 skupin možností: doména (`optionGroups`, písmena A–H, klíč po skupinách) je implementována; potvrzování klíče po skupinách (`buildVerifiedKey`) zatím grouped otázky záměrně odmítá. **Změněné rozhodnutí o otázkách s matematikou, grafem, tabulkou a obrázkem:** dřívější rozhodnutí (ruční přepis do čisté podoby, žádné výřezy) je zrušeno. Tyto části se převádějí **automatickými výřezy ze zdrojového PDF** obecnými pravidly (bez souřadnic pro konkrétní test, viz `docs/PDF_ANALYSIS.md`); běžný text zůstává text; ze zdrojové stránky se nikdy nezobrazí celá stránka ani označení odpovědi (rámeček se zabílí, tučné písmo ve výřezu možnosti = REVIEW a výřez se nepoužije). Varianta B (re-render originálu) se nepoužívá. Ruční přepis a `manual.json` se neprovádí. Kontrola čte Poppler, ne pdf.js. Interní náhled neověřených testů je hotový ve Fázi 3. Zbývá potvrzení klíče po skupinách možností.
+Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsledky v `docs/PDF_ANALYSIS.md`). Schválen model 1–2 skupin možností: doména (`optionGroups`, písmena A–H, klíč po skupinách) je implementována; klíč se potvrzuje po skupinách. **Změněné rozhodnutí o otázkách s matematikou, grafem, tabulkou a obrázkem:** dřívější rozhodnutí (ruční přepis do čisté podoby, žádné výřezy) je zrušeno. Tyto části se převádějí **automatickými výřezy ze zdrojového PDF** obecnými pravidly (bez souřadnic pro konkrétní test, viz `docs/PDF_ANALYSIS.md`); běžný text zůstává text; ze zdrojové stránky se nikdy nezobrazí celá stránka ani označení odpovědi (rámeček se zabílí, tučné písmo ve výřezu možnosti = REVIEW a výřez se nepoužije). Varianta B (re-render originálu) se nepoužívá. Ruční přepis a `manual.json` se neprovádí. Kontrola čte Poppler, ne pdf.js. Interní náhled neověřených testů je hotový ve Fázi 3.
 
 ### Úkoly
 - [x] Matematika, grafy, tabulky a sdílené kontexty: automatické výřezy (`crops.ts`, `inkgrid.ts`), sloučené kontexty a kontrola výřezů proti vykreslení z Poppleru; viz poslední běh `scio:verify`.
 - [x] Ověřit rozpoznání tučného písma na skutečném PDF: značka je tučný font u textu možnosti, u matematických/grafických možností rámeček; falešně tučné písmo ani barevný text nenalezeny (všechny texty render mode 0).
 - [x] Rekonstruovat každou otázku a možnosti do čisté reprezentace a vykreslit čisté PNG bez zvýraznění odpovědi: hotovo pro všech 9 PDF (594 obrázků); kontrola `leak-style` a ostatní kontroly `scio:verify` neprozrazují klíč.
 - [x] Kontrola obsahu a publikace **obsahu bez klíče** pro dva testy: květen 2026 A (`osp-2026-05-kveten-a`) a květen 2025 A (`osp-2025-05-kveten-a`). Uživatel potvrdil všech 66 otázek obou testů; před potvrzením se ověřilo, že obrázky ve `tools/work/<id>/questions` jsou podle SHA-256 shodné s archivy `kveten-2026-A.zip` a `kveten-2025-A.zip`. Od 24. 12. 2026 je publikovaná verze se zvětšenými výřezy a časovými limity (viz níže), bodování není doloženo (`null`). Obsah je v `public/tests/osp-*` (v `.gitignore`); `public/tests/catalog.json` se z něj generuje a v gitu není.
-- [ ] Kontrola klíče nad skutečnými testy (bez ní se klíč nepublikuje; aplikace ukazuje „Klíč odpovědí není k dispozici“).
+- [x] Klíč obou květnových testů A: draft se shoduje s nezávisle přečteným klíčem (69 z 69 výběrů), uživatel odpovědi potvrdil a klíč je publikovaný lokálně (v `.gitignore`). Ostatních 7 klíčů potvrzeno není.
 - [x] Most `npm run scio:bridge -- docs/<soubor>.pdf` (`tools/importer/scio/bridge.ts`): `clean.json` + automatické výřezy → `tools/work/<id>/{ir.json, meta.json, questions/*.png, render/}`; `meta.verified` vždy `false`. Hotové pro všech 9 PDF.
 - [x] Obecné opravy parseru (rozsah instrukcí, podtržení po znacích, kurzíva, nadpisy vlevo/vpravo, počet skupin možností = 69 u všech PDF) s regresními testy; viz `docs/PDF_ANALYSIS.md`.
 - [x] `npm run scio:verify` (kontrola obrázků proti zdrojovému PDF, PASS/FAIL/REVIEW, `verify-report.json/html`), brána v `publish-content` a testy se záměrnými chybami. Poslední běh na všech 9 PDF: viz závěrečný report (po rozhodnutí o instrukci v lednu 2025 a přeslikování tučných výrazů nezůstává REVIEW).
@@ -89,10 +89,10 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] Tři otázky s tučným výrazem v možnosti (březen A 2026, duben A 2026, duben B 2026) se vykreslují znovu z dat PDF a ověřují proti Poppleru.
 - [x] Potvrzení obsahu (`content-confirmations.json`) pro květen 2026 A a květen 2025 A (66/66 `confirmed`) a `publish-content` pro oba. Ostatních 7 testů (leden 2025, duben A 2025, květen B 2025, březen A a B 2026, duben A a B 2026) zůstává nepotvrzeno, `verified: false`, nepublikováno.
 - [ ] Zbylých 7 testů: projít `review/content-review.html` a obrázky, potvrdit obsah (`content-confirmations.json`), doložit metadata, nastavit `verified` a publikovat (`publish-content`).
-- [ ] Potvrzení klíče po skupinách (otázky 7–9 a podobné) a bridge draftu klíče; bez toho nelze klíč publikovat.
+- [x] Potvrzení klíče po skupinách (otázky 7–9) a převod draftu klíče ze SCIO analýzy.
 - [x] Metadata květen 2026 A a květen 2025 A doložena z titulní strany PDF (OSP, varianta A, období, 66 úloh, verbální oddíl 1–33, analytický 34–66).
 - [x] Časové limity doloženy (verbální 2100 s, analytický 3000 s; <https://www.scioexams.com/obecne-studijni-predpoklady>) a zapsány do `meta.json` všech 9 testů; most je zapisuje sám.
-- [ ] Doložit bodování (zatím `null`; aplikace ukazuje „Bodování není definováno“) a ověřit metadata zbylých 7 testů – nevymýšlet.
+- [ ] Ověřit metadata a bodování zbylých 7 testů (nevymýšlet). Bodování květnových testů A zadal uživatel; pravidlo pro úlohy 7–9 je podle neoficiálního zdroje.
 - [x] Duben 2026 A č. 57 a duben 2026 B č. 56 (nepublikováno): znak byl v jedné možnosti výrazně silnější. Ve zdroji tučný není; zesílil ho hinting kvůli o něco většímu písmu. Všechny možnosti se teď kreslí znovu jednotným písmem a `scio:verify` má kontrolu `glyph-weight`.
 - [x] Věta rozdělená do dvou odstavců (leden 2025 č. 44, duben 2025 A č. 44, březen 2026 B č. 42) a dvojitý spojovník na konci řádku (leden 2025 č. 22).
 - [x] Obsah květnových testů po zvětšení výřezů potvrzen uživatelem 24. 12. 2026 (`kveten-2025-A-v2.zip`, `kveten-2026-A-v2.zip`, shoda SHA-256) a publikován znovu s limity 2100 a 3000 s (`publish-content --replace`).
@@ -135,14 +135,12 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 ## Fáze 4 — Vyhodnocování a rozbor
 
 ### Úkoly
-- [ ] Použít schéma a pravidlo použitelnosti klíče z Fáze 2a při načítání klíče pro vyhodnocení (schéma a validace jsou hotové ve Fázi 2a).
-- [ ] Implementovat čistou funkci vyhodnocení podle explicitních scoring pravidel.
-- [ ] Zobrazit počet správných, chybných a nezodpovězených odpovědí.
-- [ ] Zobrazit výsledek odděleně od případného oficiálního skóre.
-- [ ] Vytvořit rozbor jednotlivých otázek s uživatelskou a správnou odpovědí.
-- [ ] Přidat filtry chybných a nezodpovězených otázek.
-- [ ] Přidat režim opakovaného procházení testu.
-- [ ] Implementovat stav bez klíče a bez pravidel bodování.
+- [x] Klíč po skupinách možností: draft, potvrzení, kontrolní sestava a publikace; příkazy `key-draft`, `key-check`, `key-confirm`.
+- [x] Schéma bodování v celých třetinách a příkaz `publish-scoring`; nastavené u obou květnových testů A, `contentVersion` beze změny.
+- [x] Čistá funkce vyhodnocení, načtení klíče až po odevzdání celého pokusu, dodatečné vyhodnocení a uložení výsledku s verzí klíče a bodování.
+- [x] Výsledek: správné, špatné, nezodpovězené, neúplné, podíl správných a hrubé skóre, celkem i po oddílech.
+- [x] Rozbor úloh s mojí a správnou odpovědí po skupinách, filtry a opakování testu nebo oddílu jako nový pokus.
+- [x] Stav bez klíče, bez bodování a při jiné verzi obsahu: důvod místo výsledku.
 
 ### Akceptační kritéria
 - Chybějící/nevalidní/neověřený klíč nikdy nevede k odhadnutému výsledku.
@@ -218,13 +216,13 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] Test s `metadata.verified: false` je „Připravuje se“ a nespustí se v běžném režimu (rozhodnuto uživatelem, implementováno). Interní náhled je úkol Fáze 3.
 - [ ] Kontrola obsahu proti zdrojovému PDF prozrazuje klíč (odpovědi jsou tučně). Bez maskování ve Fázi 2b ověřuje jen shodu obrazu s IR textem.
 - [ ] Rozhodnout model časových limitů po oddílech (dnes jeden `deadlineAt` na pokus) a pravidla přechodu mezi oddíly. Nutné doložit z podkladů.
-- [ ] Rozhodnout, zda se výsledek pokusu odevzdaného bez klíče má po pozdějším ověření klíče přepočítat.
+- [x] Pokus odevzdaný bez klíče se vyhodnotí dodatečně při dalším otevření; odpovědi se nemění.
 - [ ] Počet možností: analýza skutečných PDF ukázala A–D a u úloh 7–9 dvě skupiny A–D/E–H (ne A–E). Čeká na schválení návrhu modelu a případné změny schématu klíče (odpověď na skupinu). Do rozhodnutí `test.json` uvádí možnosti explicitně u každé otázky.
 - [ ] Rozhodnout postup, když uživatel klíč kontroluje i test absolvuje: kontrola klíče prozrazuje odpovědi. Kontrola obsahu a kontrola klíče jsou proto oddělené kroky a klíč lze ověřit až po pokusu (viz Fáze 2a).
 - [ ] Rozhodnout textovou alternativu k obrázkům otázek (přístupnost). Čistá reprezentace obsahuje text zadání i možností, takže by šlo použít jako `alt` (do veřejného `test.json` zatím nepatří).
 - [ ] Rozhodnout mechanismus souběhu více tabů (návrh: Web Locks a kontrola stavu v transakci).
 - [x] Opraveno číslování v dokumentech (`ARCHITECTURE.md` sekce 6 a 7 a dál, `PROJECT_CONTEXT.md` sekce 8).
-- [ ] Doplnit chybějící úkoly pro režimy `random_practice` a `untimed_practice` a schéma `scoring` a číselník témat (`topicId`).
+- [ ] Doplnit chybějící úkoly pro režimy `random_practice` a `untimed_practice` a číselník témat (`topicId`).
 
 ## Průřezové požadavky pro všechny fáze
 

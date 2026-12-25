@@ -77,7 +77,7 @@ export interface KeyCheck {
  *  2. `testId` a `testContentVersion` klíče odpovídají testu,
  *  3. každá odpověď patří k existující otázce a je jednou z jejích možností,
  *  4. klíč pokrývá všechny otázky testu.
- * Částečný klíč se zatím nikdy nepoužije (Fáze 4 může pravidlo zjemnit).
+ * Částečný klíč se nikdy nepoužije. Důvody nikdy neobsahují písmeno odpovědi (jdou do logu i UI).
  */
 export function checkAnswerKey(test: TestDefinition, key: AnswerKey | null): KeyCheck {
   const reasons: string[] = [];
@@ -113,7 +113,7 @@ export function checkAnswerKey(test: TestDefinition, key: AnswerKey | null): Key
       if (typeof answer !== 'string') {
         reasons.push(`Otázka ${id} nemá skupiny možností, klíč ale uvádí odpovědi po skupinách.`);
       } else if (!question.options.includes(answer)) {
-        reasons.push(`Odpověď ${answer} u otázky ${id} není mezi jejími možnostmi.`);
+        reasons.push(`Odpověď v klíči u otázky ${id} není mezi jejími možnostmi.`);
       }
       continue;
     }
@@ -126,7 +126,7 @@ export function checkAnswerKey(test: TestDefinition, key: AnswerKey | null): Key
       if (value === undefined)
         reasons.push(`Klíč u otázky ${id} nemá odpověď pro skupinu ${group.id}.`);
       else if (!group.options.includes(value)) {
-        reasons.push(`Odpověď ${value} u otázky ${id} není ve skupině ${group.id}.`);
+        reasons.push(`Odpověď v klíči u otázky ${id} není ve skupině ${group.id}.`);
       }
     }
     for (const groupId of Object.keys(answer)) {
@@ -157,6 +157,8 @@ export function checkAnswerKey(test: TestDefinition, key: AnswerKey | null): Key
 export const draftCandidateSchema = z
   .strictObject({
     questionId: idSchema,
+    /** Skupina možností; jen u otázky s `optionGroups`. */
+    groupId: idSchema.optional(),
     /** `candidate` = právě jedna tučná možnost; `uncertain` = žádná nebo více. */
     state: z.enum(['candidate', 'uncertain']),
     candidate: optionLabelSchema.nullable(),
@@ -206,6 +208,10 @@ export function parseDraft(raw: unknown): ParseResult<AnswerKeyDraft> {
 /* Potvrzení kontroly                                                   */
 /* ------------------------------------------------------------------ */
 
+/** Jedna odpověď = otázka, nebo u otázky se skupinami dvojice otázka a skupina. */
+const answerSlot = (item: { questionId: string; groupId?: string | undefined }) =>
+  item.groupId === undefined ? item.questionId : `${item.questionId}/${item.groupId}`;
+
 const uniqueQuestionIds = (items: Array<{ questionId: string }>) =>
   new Set(items.map((i) => i.questionId)).size === items.length;
 
@@ -216,12 +222,17 @@ export const keyConfirmationsSchema = z.strictObject({
     .array(
       z.strictObject({
         questionId: idSchema,
+        /** Povinné u otázky se skupinami možností, jinde nesmí být. */
+        groupId: idSchema.optional(),
         /** `confirmed` = odpověď se shoduje s kandidátem; `corrected` = zadal ji uživatel. */
         decision: z.enum(['confirmed', 'corrected']),
         answer: optionLabelSchema,
       }),
     )
-    .refine(uniqueQuestionIds, 'Otázka je potvrzena vícekrát.'),
+    .refine(
+      (items) => new Set(items.map(answerSlot)).size === items.length,
+      'Otázka nebo skupina je potvrzena vícekrát.',
+    ),
 });
 export type KeyConfirmations = z.output<typeof keyConfirmationsSchema>;
 
@@ -285,7 +296,8 @@ export type BuildKeyResult = { ok: true; key: AnswerKey } | { ok: false; errors:
 /**
  * Jediná cesta, jak vznikne ověřený klíč. Automaticky rozpoznaný kandidát se nikdy
  * nepřevezme sám: každá otázka testu musí být výslovně potvrzena (`confirmed`) nebo
- * opravena (`corrected`). Do klíče se zapisuje potvrzená odpověď, ne draft.
+ * opravena (`corrected`), u otázky se skupinami možností každá skupina zvlášť. Do klíče se
+ * zapisuje potvrzená odpověď, ne draft. Chyby nikdy neobsahují písmeno odpovědi.
  */
 export function buildVerifiedKey(input: BuildVerifiedKeyInput): BuildKeyResult {
   const { test, draft, confirmations, keyVersion, now } = input;
@@ -295,44 +307,56 @@ export function buildVerifiedKey(input: BuildVerifiedKeyInput): BuildKeyResult {
   if (confirmations.testId !== test.id) errors.push('Potvrzení patří k jinému testu.');
 
   const questions = new Map(flattenQuestions(test).map((q) => [q.question.id, q.question]));
-  const drafts = new Map(draft.candidates.map((c) => [c.questionId, c]));
-  const confirmed = new Map(confirmations.items.map((c) => [c.questionId, c]));
+  const drafts = new Map(draft.candidates.map((c) => [answerSlot(c), c]));
+  const confirmed = new Map(confirmations.items.map((c) => [answerSlot(c), c]));
+  interface Slot {
+    questionId: string;
+    groupId?: string;
+    options: readonly OptionLabel[];
+  }
+  const slots = [...questions].flatMap(([questionId, question]): Slot[] =>
+    question.optionGroups
+      ? question.optionGroups.map((g) => ({ questionId, groupId: g.id, options: g.options }))
+      : [{ questionId, options: question.options }],
+  );
 
-  for (const id of confirmed.keys()) {
-    if (!questions.has(id)) errors.push(`Potvrzení se týká neznámé otázky ${id}.`);
+  const known = new Set(slots.map(answerSlot));
+  for (const slot of confirmed.keys()) {
+    if (!known.has(slot)) errors.push(`Potvrzení se týká neznámé otázky nebo skupiny ${slot}.`);
   }
 
-  const answers: Record<string, OptionLabel> = {};
+  const answers: AnswerKey['answers'] = {};
   const unconfirmed: string[] = [];
-  for (const [id, question] of questions) {
-    const item = confirmed.get(id);
+  for (const { questionId, groupId, options } of slots) {
+    const slot = answerSlot({ questionId, groupId });
+    const item = confirmed.get(slot);
     if (!item) {
-      unconfirmed.push(id);
+      unconfirmed.push(slot);
       continue;
     }
-    if (question.optionGroups) {
-      // Potvrzení po skupinách zatím schéma potvrzení neumí; raději chyba než odhad.
-      errors.push(
-        `Otázka ${id} má skupiny možností; potvrzení po skupinách zatím není podporováno.`,
-      );
-      continue;
-    }
-    if (!question.options.includes(item.answer)) {
-      errors.push(`Odpověď ${item.answer} u otázky ${id} není mezi jejími možnostmi.`);
+    if (!options.includes(item.answer)) {
+      errors.push(`Potvrzená odpověď u ${slot} není mezi možnostmi.`);
       continue;
     }
     if (item.decision === 'confirmed') {
-      const candidate = drafts.get(id);
+      const candidate = drafts.get(slot);
       if (!candidate || candidate.state !== 'candidate') {
-        errors.push(`Otázka ${id} nemá kandidáta; odpověď je nutné zadat jako „corrected“.`);
+        errors.push(`Otázka ${slot} nemá kandidáta; odpověď je nutné zadat jako „corrected“.`);
         continue;
       }
       if (candidate.candidate !== item.answer) {
-        errors.push(`Potvrzení otázky ${id} neodpovídá kandidátovi; použijte „corrected“.`);
+        errors.push(`Potvrzení otázky ${slot} neodpovídá kandidátovi; použijte „corrected“.`);
         continue;
       }
     }
-    answers[id] = item.answer;
+    if (groupId === undefined) answers[questionId] = item.answer;
+    else {
+      const answer = answers[questionId];
+      answers[questionId] = {
+        ...(typeof answer === 'object' ? answer : {}),
+        [groupId]: item.answer,
+      };
+    }
   }
   if (unconfirmed.length) {
     errors.push(`Nepotvrzené otázky (${unconfirmed.length}): ${unconfirmed.join(', ')}.`);

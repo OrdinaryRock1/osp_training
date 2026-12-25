@@ -77,7 +77,7 @@ Pravidla jsou obecná (`tools/importer/scio/crops.ts`, `inkgrid.ts`), nezávisej
 
 ## Časové limity
 
-Verbální oddíl 35 minut (2100 s), analytický 50 minut (3000 s). Zdroj: <https://www.scioexams.com/obecne-studijni-predpoklady> (staženo 24. 12. 2026). Bodování doloženo není (`scoring: null`).
+Verbální oddíl 35 minut (2100 s), analytický 50 minut (3000 s). Zdroj: <https://www.scioexams.com/obecne-studijni-predpoklady> (staženo 24. 12. 2026). Bodování (správně +1, špatně −1/3, nezodpovězeno 0) zadal uživatel a odpovídá rozsahu −22 až 66; nastavené je jen u obou květnových testů A. Pravidlo pro úlohy 7–9 je podle neoficiálního zdroje.
 
 ## Kontrola proti zdrojovému PDF (`npm run scio:verify`)
 
@@ -111,7 +111,7 @@ Stav kontroly (poslední běh na všech 9 PDF): PASS 594, FAIL 0, REVIEW 0 z 594
 - Matematika, grafy, tabulky a obrázky jsou automatické výřezy ze zdrojové stránky bez rámečku odpovědi. Nelze-li výřez nebo přeslikování spolehlivě vytvořit, otázka zůstane REVIEW bez obrázku a nepřepisuje se ručně; po poslední změně žádná otázka bez obrázku nezůstává. Důvody blokace a nálezy o stylu a výřezech nikdy nejmenují písmeno možnosti (prozradilo by označení).
 - Rekonstruované otázky jsou přísně omezené: kontroly pořadí textu, odsazení a grafiky mimo rozpoznané oblasti jsou záměrně konzervativní a ruční kontrola je levnější než tichá chyba. Kontext s nespolehlivou rekonstrukcí (stimul, instrukce) znemožní rekonstrukci i otázek, které se na něj vztahují (ověřeno: 0 výjimek). Zastaralé PNG se při každém běhu mažou.
 - Heuristika `text-order` a `indentation` je konzervativní a může označit i otázky, které jsou v pořádku.
-- Bodování, časové limity a počty podle oddílů nejsou v PDF doloženy (limity viz „Časové limity“).
+- Pravidla bodování, časové limity a počty podle oddílů nejsou v PDF doloženy (limity viz „Časové limity“).
 - Interní náhled neověřených testů (Fáze 3) musí být jasně odlišen od běžného testování.
 
 

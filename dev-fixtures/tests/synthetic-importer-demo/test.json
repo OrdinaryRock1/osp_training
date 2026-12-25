@@ -61,6 +61,15 @@
       ]
     }
   ],
+  "scoring": {
+    "version": "synteticke-1",
+    "unit": "third",
+    "correct": 3,
+    "wrong": -1,
+    "unanswered": 0,
+    "source": "syntetická vývojová data",
+    "multiGroup": null
+  },
   "answerKey": {
     "file": "answer-key.json",
     "status": "verified"

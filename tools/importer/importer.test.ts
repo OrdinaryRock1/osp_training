@@ -20,8 +20,9 @@ import {
   stageReconstruct,
   stageRender,
 } from './pipeline';
-import { PublishError, publishContent, publishKey } from './publish';
+import { PublishError, publishContent, publishKey, publishScoring } from './publish';
 import { reconstructSimple } from './reconstructSimple';
+import { makeScoring } from '../../src/test/fixtures';
 import { noteSkip } from './skipNotice';
 import { questionHtml, type Renderer } from './render';
 import { contentReviewHtml, keyReviewHtml } from './reports';
@@ -636,6 +637,77 @@ describe('publikace', () => {
       await expect(
         publishKey({ workRoot, publicDir, testId: ID, allowSynthetic: true }),
       ).rejects.toThrow(/už má publikovaný klíč/);
+    });
+
+    it('bodování z meta.json přežije publikaci klíče a nezmění verzi obsahu', async () => {
+      const { paths, test } = await publishedContent();
+      const meta = (await readJson(paths.meta)) as object;
+      await writeFile(paths.meta, JSON.stringify({ ...meta, scoring: makeScoring() }));
+      const again = await publishContent({
+        workRoot,
+        publicDir,
+        testId: ID,
+        allowSynthetic: true,
+        replace: true,
+      });
+      expect(again.contentVersion).toBe(test.contentVersion);
+      await writeFile(
+        paths.keyConfirmations,
+        keyItems([
+          ['section-1-q1', 'confirmed', 'A'],
+          ['section-1-q2', 'confirmed', 'C'],
+          ['section-2-q1', 'confirmed', 'B'],
+        ]),
+      );
+      await publishKey({ workRoot, publicDir, testId: ID, allowSynthetic: true });
+      const raw = (await readJson(join(publicDir, 'tests', ID, 'test.json'))) as object;
+      expect(raw).toMatchObject({ scoring: makeScoring(), contentVersion: test.contentVersion });
+    });
+
+    it('publishScoring změní jen bodování, i když je klíč publikovaný; při chybě nechá původní', async () => {
+      const { paths, test } = await publishedContent();
+      await writeFile(
+        paths.keyConfirmations,
+        keyItems([
+          ['section-1-q1', 'confirmed', 'A'],
+          ['section-1-q2', 'confirmed', 'C'],
+          ['section-2-q1', 'confirmed', 'B'],
+        ]),
+      );
+      const options = { workRoot, publicDir, testId: ID, allowSynthetic: true };
+      await publishKey(options);
+      await expect(publishScoring(options)).rejects.toThrow(/neobsahuje bodování/);
+      const meta = (await readJson(paths.meta)) as object;
+      const setScoring = (scoring: unknown) =>
+        writeFile(paths.meta, JSON.stringify({ ...meta, scoring }));
+      const keyPath = join(publicDir, 'tests', ID, 'answer-key.json');
+      const keyBefore = await readFile(keyPath, 'utf8');
+      await setScoring(makeScoring());
+      expect((await publishScoring(options)).contentVersion).toBe(test.contentVersion);
+      const testPath = join(publicDir, 'tests', ID, 'test.json');
+      expect(await readJson(testPath)).toMatchObject({
+        scoring: makeScoring(),
+        answerKey: { status: 'verified' },
+      });
+      expect(await readFile(keyPath, 'utf8')).toBe(keyBefore);
+      // Jiné body pod stejnou verzí by zneplatnily uložené výsledky.
+      const before = await readFile(testPath, 'utf8');
+      await setScoring(makeScoring({ wrong: 0 }));
+      await expect(publishScoring(options)).rejects.toThrow(/verze/);
+      expect(await readFile(testPath, 'utf8')).toBe(before);
+    });
+
+    it('poškozený soubor potvrzení klíče: chyba necituje obsah', async () => {
+      const { paths } = await publishedContent();
+      await writeFile(paths.keyConfirmations, '{"answer": "TAJNE" oops');
+      const error = await publishKey({
+        workRoot,
+        publicDir,
+        testId: ID,
+        allowSynthetic: true,
+      }).catch((e: unknown) => String(e));
+      expect(error).toMatch(/neplatný JSON/);
+      expect(error).not.toMatch(/TAJNE|oops/);
     });
 
     it('„confirmed“ proti kandidátu je odmítnuto a nic se nezapíše', async () => {

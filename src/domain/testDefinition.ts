@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { checkRelativeContentPath } from './contentPath';
 import { idSchema, nonEmptyString, positiveInt } from './ids';
 import { parseVersioned, type ParseResult } from './parse';
+import { scoringSchema } from './scoring';
 
 export const TEST_SCHEMA_VERSION = 1;
 
@@ -107,13 +108,17 @@ export const testDefinitionSchema = z
     sections: z.array(sectionSchema),
     answerKey: answerKeyRefSchema.nullish().transform((value) => value ?? null),
     explanations: explanationsRefSchema.nullish().transform((value) => value ?? null),
-    /** Schéma bodování zatím neexistuje; jakákoli jiná hodnota než null je chyba. */
-    scoring: z
-      .null({ error: 'Bodování zatím není ve schématu podporováno (musí být null).' })
-      .optional()
-      .transform(() => null),
+    /** `null` = bodování není doložené a výsledek se nepočítá. */
+    scoring: scoringSchema.nullish().transform((value) => value ?? null),
   })
   .superRefine((test, ctx) => {
+    const grouped = test.sections.some((s) => s.questions.some((q) => q.optionGroups));
+    if (test.scoring && grouped && !test.scoring.multiGroup)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scoring', 'multiGroup'],
+        message: 'Test má otázky se skupinami možností, bodování pro ně ale chybí.',
+      });
     const sectionIds = new Set<string>();
     const sectionOrders = new Set<number>();
     const questionIds = new Set<string>();
@@ -203,7 +208,7 @@ export function countQuestions(test: TestDefinition): number {
 /**
  * Kanonický text obsahu testu, ze kterého se počítá `contentVersion` (spolu s bajty obrázků).
  * Zahrnuje POUZE to, na co se klíč váže: oddíly a otázky (id, pořadí, obrázek, možnosti).
- * Záměrně vynechává název, metadata, časové limity, témata, `answerKey` a `explanations`,
+ * Záměrně vynechává název, metadata, časové limity, témata, `scoring`, `answerKey` a `explanations`,
  * takže jejich pozdější doplnění nebo ověření neznehodnotí ověřený klíč. Počítá se z
  * zparsovaného objektu a seřazuje podle `order`, takže nezávisí na pořadí klíčů ani prvků v JSON.
  */

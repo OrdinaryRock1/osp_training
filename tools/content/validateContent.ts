@@ -210,7 +210,8 @@ export async function validateContent(
       } else {
         const rawKey = await readJson(keyPath);
         if (!rawKey.ok) {
-          error(at('answer-key.json'), `Neplatný JSON: ${rawKey.error}`);
+          // Hláška parseru cituje kus souboru, tedy i odpovědi.
+          error(at('answer-key.json'), 'Soubor klíče nelze načíst nebo není platný JSON.');
         } else {
           const key = parseAnswerKey(rawKey.value);
           if (!key.ok) {

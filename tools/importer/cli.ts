@@ -1,6 +1,11 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { parseDraft } from '../../src/domain/answerKey';
+import { sha256 } from '../content/contentVersion';
+import { cleanDocumentSchema } from './ir';
+import { compareWithFingerprints, fingerprintsSchema } from './keyFingerprints';
 import {
+  readJsonFile,
   stageContentReport,
   stageExtract,
   stageKeyReport,
@@ -8,8 +13,10 @@ import {
   stageReconstruct,
   stageRender,
 } from './pipeline';
-import { PublishError, publishContent, publishKey } from './publish';
+import { PublishError, publishContent, publishKey, publishScoring } from './publish';
 import { browserRenderer } from './render';
+import { confirmByFingerprints, toImporterDraft } from './scio/keyDraft';
+import { scioDraftSchema } from './scio/outputs';
 import { buildSyntheticPdf, syntheticDemoSections } from './synthetic/makeSyntheticPdf';
 import { DEFAULT_WORK_ROOT, workPaths } from './workdir';
 
@@ -26,6 +33,10 @@ Příkazy (v tomto pořadí):
   key-reports       kontrola KLÍČE do review/ (PROZRAZUJE odpovědi; spusťte až když ji chcete provést)
   publish-content   po potvrzení obsahu publikuje test do public/tests/<id>/
                     (--replace vymění už publikovaný obsah; při chybě zůstane původní)
+  key-draft         převezme draft klíče z analýzy SCIO PDF (npm run scio) do pracovního adresáře
+  key-check         porovná draft SCIO s otisky (--fingerprints); vypíše jen počet a čísla otázek
+  key-confirm       při ÚPLNÉ shodě s otisky zapíše key-confirmations.json (existující nepřepíše)
+  publish-scoring   zapíše bodování z meta.json do publikovaného testu (obsah ani klíč nemění)
   publish-key       po potvrzení každé otázky klíče publikuje ověřený answer-key.json
 `;
 
@@ -34,7 +45,7 @@ const flag = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const VALUE_FLAGS = ['--work', '--public'];
+const VALUE_FLAGS = ['--work', '--public', '--fingerprints'];
 const positional = args.filter(
   (a, i) => !a.startsWith('--') && !VALUE_FLAGS.includes(args[i - 1] ?? ''),
 );
@@ -49,6 +60,23 @@ const workRoot = resolve(flag('--work') ?? DEFAULT_WORK_ROOT);
 const publicDir = resolve(flag('--public') ?? 'public');
 const allowSynthetic = args.includes('--allow-synthetic');
 const paths = workPaths(workRoot, testId);
+
+/** Soubor s odpověďmi: hláška parseru ani schématu se nevypisuje, mohla by citovat obsah. */
+async function readSecret<T>(path: string, parse: (raw: unknown) => T): Promise<T> {
+  try {
+    return parse(await readJsonFile(path));
+  } catch {
+    throw new Error(`Soubor nelze načíst nebo má neplatný tvar: ${path}`);
+  }
+}
+const scioDraft = () =>
+  readSecret(join(workRoot, 'scio', testId, 'answer-key.draft.json'), (raw) =>
+    scioDraftSchema.parse(raw),
+  );
+const fingerprints = () =>
+  readSecret(resolve(flag('--fingerprints') ?? 'klic-otisky.json'), (raw) =>
+    fingerprintsSchema.parse(raw),
+  );
 
 try {
   switch (command) {
@@ -97,6 +125,39 @@ try {
       console.log('\nPOZOR: key-review.html prozrazuje správné odpovědi.');
       break;
     }
+    case 'key-draft': {
+      const source = await scioDraft();
+      const doc = cleanDocumentSchema.parse(await readJsonFile(paths.ir));
+      const pdf = sha256(await readFile(resolve('docs', source.source.fileName)));
+      const draft = toImporterDraft(source, doc, pdf);
+      await writeFile(paths.draft, `${JSON.stringify(draft, null, 2)}\n`, 'utf8');
+      const sure = draft.candidates.filter((c) => c.state === 'candidate').length;
+      console.log(`${testId}: draft klíče převzat, jistých ${sure} z ${draft.candidates.length}.`);
+      break;
+    }
+    case 'key-check': {
+      const r = compareWithFingerprints(await scioDraft(), await fingerprints());
+      console.log(`${testId}: shoda ${r.matched} z ${r.total}.`);
+      if (!r.ok) {
+        console.log(`Otázky k ověření: ${r.problems.join(', ') || '–'}`);
+        process.exitCode = 1;
+      }
+      break;
+    }
+    case 'key-confirm': {
+      const draft = await readSecret(paths.draft, (raw) => {
+        const parsed = parseDraft(raw);
+        if (!parsed.ok) throw new Error();
+        return parsed.data;
+      });
+      const confirmations = confirmByFingerprints(await scioDraft(), draft, await fingerprints());
+      await writeFile(paths.keyConfirmations, `${JSON.stringify(confirmations, null, 2)}\n`, {
+        encoding: 'utf8',
+        flag: 'wx',
+      });
+      console.log(`${testId}: potvrzeno ${confirmations.items.length} odpovědí.`);
+      break;
+    }
     case 'publish-content': {
       const test = await publishContent({
         workRoot,
@@ -107,6 +168,13 @@ try {
       });
       console.log(
         `Publikováno: ${test.id} (contentVersion ${test.contentVersion}). Klíč zůstává nepublikovaný.`,
+      );
+      break;
+    }
+    case 'publish-scoring': {
+      const test = await publishScoring({ workRoot, publicDir, testId, allowSynthetic });
+      console.log(
+        `Bodování ${test.scoring?.version} zapsáno: ${test.id} (contentVersion ${test.contentVersion} beze změny).`,
       );
       break;
     }

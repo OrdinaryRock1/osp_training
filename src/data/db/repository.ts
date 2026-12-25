@@ -10,6 +10,12 @@ import {
   type Attempt,
   type QuestionResponse,
 } from '../../domain/attempt';
+import {
+  attemptResultSchema,
+  isSubmitted,
+  parseAttemptResult,
+  type AttemptResult,
+} from '../../domain/evaluation';
 import { formatIssues, parseVersioned } from '../../domain/parse';
 import { THEME_PREFERENCES, type ThemePreference } from '../../lib/theme';
 import {
@@ -64,6 +70,12 @@ export interface Repository {
     unsaved: readonly QuestionResponse[],
   ): Promise<Attempt>;
   abandonAttempt(id: string, now: number): Promise<Attempt>;
+  loadResult(attemptId: string): Promise<AttemptResult | null>;
+  /**
+   * Uloží výsledek odevzdaného pokusu. Existuje-li už výsledek se stejnou verzí klíče i bodování,
+   * nechá ho být a vrátí ho; pokus ani odpovědi nikdy nemění.
+   */
+  saveResult(result: AttemptResult): Promise<AttemptResult>;
   loadSettings(): Promise<AppSettings | null>;
   saveSettings(settings: AppSettings): Promise<void>;
 }
@@ -162,6 +174,32 @@ export function createRepository(options: Omit<OpenOptions, 'onClosed'> = {}): R
     settleExpired: (id, now) => transition(id, (a) => settleExpired(a, now)),
     startNextSection: (id, now) => transition(id, (a) => startNextSection(a, now)),
     abandonAttempt: (id, now) => transition(id, (a) => abandonAttempt(a, now)),
+
+    loadResult: (attemptId) =>
+      run(['results'], 'readonly', async (tx) => {
+        const raw: unknown = await asPromise(tx.objectStore('results').get(attemptId));
+        if (raw === undefined) return null;
+        const parsed = parseAttemptResult(raw);
+        if (!parsed.ok) throw corrupt('Uložený výsledek', parsed.errors);
+        return parsed.data;
+      }),
+
+    saveResult: (result) =>
+      run(['attempts', 'results'], 'readwrite', async (tx) => {
+        const attempt = await getAttempt(tx, result.attemptId);
+        if (!isSubmitted(attempt) || attempt.testContentVersion !== result.testContentVersion)
+          throw new StorageError('write-failed', 'Výsledek nepatří k odevzdanému pokusu.');
+        const store = tx.objectStore('results');
+        const old = parseAttemptResult(await asPromise(store.get(result.attemptId)));
+        if (
+          old.ok &&
+          old.data.keyVersion === result.keyVersion &&
+          old.data.scoringVersion === result.scoringVersion
+        )
+          return old.data;
+        await asPromise(store.put(attemptResultSchema.parse(result)));
+        return result;
+      }),
 
     async saveResponse(response) {
       let rejected: string | null = null;

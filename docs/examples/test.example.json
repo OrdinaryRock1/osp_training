@@ -21,12 +21,36 @@
           "id": "<question-id>",
           "order": 1,
           "image": "questions/<question-id>.png",
-          "options": ["A", "B", "C", "D", "E"],
+          "options": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
           "topicId": null
         }
       ]
     }
   ],
-  "answerKey": { "file": "answer-key.json", "status": "unverified" },
-  "explanations": { "file": "explanations.json" }
+  "answerKey": {
+    "file": "answer-key.json",
+    "status": "unverified"
+  },
+  "explanations": {
+    "file": "explanations.json"
+  },
+  "scoring": {
+    "version": "synteticke-1",
+    "unit": "third",
+    "correct": 3,
+    "wrong": -1,
+    "unanswered": 0,
+    "source": "syntetická ukázka",
+    "multiGroup": {
+      "rule": "all-or-wrong",
+      "incomplete": 0,
+      "note": "odkud pravidlo je; ukazuje se v aplikaci"
+    }
+  }
 }

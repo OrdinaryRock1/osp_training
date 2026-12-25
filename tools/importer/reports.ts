@@ -3,7 +3,7 @@ import type {
   ContentConfirmations,
   KeyConfirmations,
 } from '../../src/domain/answerKey';
-import type { CleanDocument } from './ir';
+import type { CleanDocument, CleanQuestion } from './ir';
 import { escapeHtml } from './render';
 
 const STYLE = `<style>
@@ -40,18 +40,25 @@ ${rows}
 </tbody></table></body></html>`;
 }
 
+/** Jeden řádek na odpověď: otázka, nebo u otázky se skupinami každá skupina zvlášť. */
+const slotsOf = (q: CleanQuestion): Array<{ questionId: string; groupId?: string }> =>
+  q.groups?.map((g) => ({ questionId: q.id, groupId: g.id })) ?? [{ questionId: q.id }];
+
+const candidateFor = (draft: AnswerKeyDraft, slot: { questionId: string; groupId?: string }) =>
+  draft.candidates.find((c) => c.questionId === slot.questionId && c.groupId === slot.groupId);
+
 /**
  * Kontrola KLÍČE: kandidáti a nejistoty. Prozrazuje odpovědi, proto je to samostatná
  * sestava; lze ji projít až po absolvování testu.
  */
 export function keyReviewHtml(doc: CleanDocument, draft: AnswerKeyDraft): string {
-  const byId = new Map(draft.candidates.map((c) => [c.questionId, c]));
   const rows = doc.questions
-    .map((q) => {
-      const c = byId.get(q.id);
-      if (!c)
-        return `<tr><td><code>${escapeHtml(q.id)}</code></td><td colspan="4">Bez kandidáta</td></tr>`;
-      return `<tr><td><code>${escapeHtml(q.id)}</code></td><td>${escapeHtml(c.state === 'candidate' ? 'kandidát' : 'NEJISTÉ')}</td><td>${escapeHtml(c.candidate ?? '—')}</td><td>${escapeHtml(c.boldOptions.join(', ') || '—')}</td><td>${escapeHtml(c.signals.join(', ') || '—')}${c.note ? `<br>${escapeHtml(c.note)}` : ''}</td></tr>`;
+    .flatMap(slotsOf)
+    .map((slot) => {
+      const c = candidateFor(draft, slot);
+      const name = escapeHtml([slot.questionId, slot.groupId].filter(Boolean).join(' / '));
+      if (!c) return `<tr><td><code>${name}</code></td><td colspan="4">Bez kandidáta</td></tr>`;
+      return `<tr><td><code>${name}</code></td><td>${escapeHtml(c.state === 'candidate' ? 'kandidát' : 'NEJISTÉ')}</td><td>${escapeHtml(c.candidate ?? '—')}</td><td>${escapeHtml(c.boldOptions.join(', ') || '—')}</td><td>${escapeHtml(c.signals.join(', ') || '—')}${c.note ? `<br>${escapeHtml(c.note)}` : ''}</td></tr>`;
     })
     .join('\n');
   return `<!doctype html><html lang="cs"><head><meta charset="utf-8"><title>Kontrola klíče – ${escapeHtml(doc.testId)}</title>${STYLE}</head><body>
@@ -76,16 +83,15 @@ export function contentConfirmationsTemplate(doc: CleanDocument) {
 }
 
 export function keyConfirmationsTemplate(doc: CleanDocument, draft: AnswerKeyDraft) {
-  const byId = new Map(draft.candidates.map((c) => [c.questionId, c]));
   return {
     schemaVersion: 1,
     testId: doc.testId,
     _instructions:
       'U každé otázky změňte "TODO" na "confirmed" (odpověď = kandidát) nebo "corrected" (a vyplňte "answer"). Smažte toto pole.',
-    items: doc.questions.map((q) => ({
-      questionId: q.id,
+    items: doc.questions.flatMap(slotsOf).map((slot) => ({
+      ...slot,
       decision: 'TODO',
-      answer: byId.get(q.id)?.candidate ?? null,
+      answer: candidateFor(draft, slot)?.candidate ?? null,
     })),
   };
 }

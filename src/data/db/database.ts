@@ -31,6 +31,10 @@ export const MIGRATIONS: readonly Migration[] = [
     responses.createIndex('attemptId', 'attemptId');
     db.createObjectStore('settings', { keyPath: 'key' });
   },
+  (db) => {
+    const results = db.createObjectStore('results', { keyPath: 'attemptId' });
+    results.createIndex('testId', 'testId');
+  },
 ];
 
 export interface OpenOptions {

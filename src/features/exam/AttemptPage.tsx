@@ -17,6 +17,7 @@ import { useExamSession } from '../../hooks/useExamSession';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { formatClock, formatTimeLimit, pluralQuestions } from '../../lib/format';
 import type { ExamSession, ExamSnapshot } from '../../services/examSession';
+import { FinishedAttempt } from '../review/FinishedAttempt';
 import { QuestionView } from './QuestionView';
 
 const numbers = (questions: AttemptQuestion[]) => questions.map((q) => q.number).join(', ');
@@ -109,7 +110,7 @@ function AttemptScreen({ session, snapshot }: { session: ExamSession; snapshot: 
       </PageContainer>
     );
   if (attempt.status !== 'in_progress')
-    return <Finished attempt={attempt} responses={snapshot.responses} />;
+    return <FinishedAttempt attempt={attempt} responses={snapshot.responses} />;
   return <Running session={session} snapshot={snapshot} attempt={attempt} />;
 }
 
@@ -119,40 +120,6 @@ function BackLinks() {
       <Link to="/katalog">Katalog testů</Link>
       <Link to="/vysledky">Dokončené pokusy</Link>
     </p>
-  );
-}
-
-/** Po odevzdání jen počet zodpovězených. Klíč se nikdy nenačítá (vyhodnocení je Fáze 4). */
-function Finished({
-  attempt,
-  responses,
-}: {
-  attempt: Attempt;
-  responses: ExamSnapshot['responses'];
-}) {
-  const s = summarize(
-    attempt.sections.flatMap((x) => x.questions),
-    responses,
-  );
-  return (
-    <PageContainer title={attempt.testTitle}>
-      <Panel
-        title={
-          attempt.status === 'auto_submitted' ? 'Čas vypršel, pokus je odevzdaný' : 'Odevzdáno'
-        }
-      >
-        <p className="text-3xl font-bold tabular-nums">
-          Zodpovězeno {s.answered} z {s.total}
-        </p>
-        {s.partial.length > 0 && (
-          <p className="mt-1 text-sm text-muted">
-            Neúplné odpovědi se nepočítají ({s.partial.length}).
-          </p>
-        )}
-        <p className="mt-4 font-semibold">Klíč odpovědí není k dispozici</p>
-      </Panel>
-      <BackLinks />
-    </PageContainer>
   );
 }
 

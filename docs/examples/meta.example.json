@@ -6,5 +6,20 @@
   "date": "<volitelné: YYYY-MM>",
   "dateLabel": "<volitelné>",
   "variant": "<volitelné>",
-  "timeLimits": { "<section-id>": "<ověřený limit v sekundách; oddíl vynechte, pokud limit není doložen>" }
+  "timeLimits": {
+    "<section-id>": "<ověřený limit v sekundách; oddíl vynechte, pokud limit není doložen>"
+  },
+  "scoring": {
+    "version": "synteticke-1",
+    "unit": "third",
+    "correct": 3,
+    "wrong": -1,
+    "unanswered": 0,
+    "source": "syntetická ukázka",
+    "multiGroup": {
+      "rule": "all-or-wrong",
+      "incomplete": 0,
+      "note": "odkud pravidlo je; ukazuje se v aplikaci"
+    }
+  }
 }

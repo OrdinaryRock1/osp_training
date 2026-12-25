@@ -79,11 +79,12 @@ export class TempContent {
 }
 
 function stripNulls(test: TestDefinition) {
-  const { answerKey, explanations, scoring: _scoring, ...rest } = test;
+  const { answerKey, explanations, scoring, ...rest } = test;
   return {
     ...rest,
     ...(answerKey ? { answerKey } : {}),
     ...(explanations ? { explanations } : {}),
+    ...(scoring ? { scoring } : {}),
   };
 }
 

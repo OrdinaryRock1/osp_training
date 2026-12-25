@@ -2,7 +2,7 @@
 
 Soukromá klientská aplikace pro procvičování oficiálních SCIO OSP testů. Aplikace je navržena jako statický web bez backendu, přihlášení a cloudových služeb. Uživatelské pokusy a nastavení se ukládají lokálně v IndexedDB.
 
-> Stav: **Fáze 1** a **2a** jsou hotové, importní nástroj pro skutečná SCIO PDF (**Fáze 2b**) zpracovává všech 9 testů. Obsah testů není v gitu; lokálně jsou publikované květnové testy 2025 A a 2026 A. Testovací engine (**Fáze 3**) je hotový; vyhodnocení a statistiky přijdou později podle `docs/TASKS.md`, po odevzdání se ukáže jen počet zodpovězených otázek.
+> Stav: **Fáze 1** a **2a** jsou hotové, importní nástroj pro skutečná SCIO PDF (**Fáze 2b**) zpracovává všech 9 testů. Obsah testů není v gitu; lokálně jsou publikované květnové testy 2025 A a 2026 A. Testovací engine (**Fáze 3**) i vyhodnocení s rozborem (**Fáze 4**) jsou hotové: po odevzdání celého pokusu se načte ověřený klíč a ukáže se hrubé skóre a rozbor úloh. Statistiky přijdou ve Fázi 5 podle `docs/TASKS.md`.
 
 ## Dokumentace
 
@@ -59,8 +59,9 @@ Importní nástroj je lokální vývojářská utilita a spouští se příkazem
 3. **Kontrola obsahu** (`review/content-review.html`, bez klíče). Upřímně: tato sestava ověřuje jen to, že **vykreslený obraz odpovídá rekonstruovanému textu** (chyby vykreslení). Neověřuje věrnost extrakce vůči zdrojovému PDF. Ke kontrole proti zdroji je nutné otevřít původní PDF, ve kterém jsou správné odpovědi tučně, a takové porovnání tedy **prozradí klíč**. Bezpečné porovnání (maskování tučného písma) přibude ve Fázi 2b. Až si obsah zkontroluješ způsobem, který ti vyhovuje, zkopíruj `review/content-confirmations.template.json` do `content-confirmations.json` a u každé otázky změň `TODO` na `confirmed`.
 4. `publish-content`: po potvrzení všech otázek zapíše `public/tests/<id>/test.json` a obrázky a přidá test do katalogu. Klíč se zatím nepublikuje. Už publikovaný test vymění jen s přepínačem `--replace`: nová verze se nejdřív celá připraví a ověří mimo `public/`, při jakékoli chybě zůstane původní.
 5. **Kontrola klíče**: příkaz `key-reports` vytvoří `review/key-review.html`, který **prozrazuje odpovědi**, proto ho spouštěj až po absolvování testu: kandidát je jen návrh z tučného písma. Zkopíruj `review/key-confirmations.template.json` do `key-confirmations.json` a u každé otázky zvol `confirmed` (odpověď shodná s kandidátem) nebo `corrected` (a doplň `answer`). Nejisté otázky (`uncertain`) lze jen opravit.
-6. `publish-key`: teprve po potvrzení **všech** otázek vznikne `answer-key.json` se stavem `verified` a `test.json` se doplní o odkaz. Bez potvrzení zůstává klíč neověřený a aplikace jej nepoužije.
-7. Případná vysvětlení ulož do `explanations.json` (viz `docs/examples/`) a ověř `npm run validate:content`. Zkontroluj všechny otázky v aplikaci.
+6. `publish-key`: teprve po potvrzení **všech** otázek vznikne `answer-key.json` se stavem `verified` a `test.json` se doplní o odkaz. Bez potvrzení zůstává klíč neověřený a aplikace jej nepoužije. U úloh se dvěma výběry se potvrzuje každý výběr zvlášť. U SCIO testů draft převezme `key-draft`; `key-check` ho porovná s otisky nezávisle přečteného klíče (vypíše jen počet shod a čísla otázek) a `key-confirm` potvrdí odpovědi jen při úplné shodě.
+7. `publish-scoring`: zapíše bodování z `meta.json` do publikovaného testu, i když už má klíč. Verze obsahu, obrázky ani klíč se nemění.
+8. Případná vysvětlení ulož do `explanations.json` (viz `docs/examples/`) a ověř `npm run validate:content`. Zkontroluj všechny otázky v aplikaci.
 
 Publikační příkazy zapisují do `public/` jen povolené soubory, výstup validují stejnými schématy jako aplikace a při chybě vrátí změny zpět. Přidání testu nevyžaduje úpravu komponent ani aplikační logiky.
 

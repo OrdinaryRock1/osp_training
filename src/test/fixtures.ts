@@ -1,4 +1,5 @@
 import type { AnswerKey } from '../domain/answerKey';
+import type { Scoring } from '../domain/scoring';
 import type { TestDefinition } from '../domain/testDefinition';
 
 /**
@@ -174,3 +175,30 @@ export function makeLocks(): Pick<LockManager, 'request'> {
     });
   return { request } as unknown as Pick<LockManager, 'request'>;
 }
+
+/** Syntetické bodování ve třetinách: +1, −1/3, 0; u dvou skupin neúplná 0. */
+export const makeScoring = (overrides: Partial<Scoring> = {}): Scoring => ({
+  version: 'synteticke-1',
+  unit: 'third',
+  correct: 3,
+  wrong: -1,
+  unanswered: 0,
+  source: 'syntetická vývojová data',
+  multiGroup: { rule: 'all-or-wrong', incomplete: 0, note: 'podle neoficiálního zdroje' },
+  ...overrides,
+});
+
+/** `makeTimedTest` s ověřeným klíčem a bodováním. */
+export const makeScoredTest = (overrides: Partial<TestDefinition> = {}): TestDefinition =>
+  makeTimedTest({
+    answerKey: { file: 'answer-key.json', status: 'verified' },
+    scoring: makeScoring(),
+    ...overrides,
+  });
+
+export const makeTimedKey = (overrides: Partial<AnswerKey> = {}): AnswerKey =>
+  makeSyntheticKey({
+    testId: 'synthetic-timed',
+    answers: { 'tq-1': 'A', 'tq-2': { g1: 'B', g2: 'G' }, 'tq-3': 'C', 'tq-4': 'D', 'tq-5': 'A' },
+    ...overrides,
+  });

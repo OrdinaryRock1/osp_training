@@ -8,20 +8,23 @@ import { routes } from '../../app/router';
 import { ServicesContext } from '../../app/services-context';
 import { ThemeProvider } from '../../app/ThemeProvider';
 import { createRepository, type Repository } from '../../data/db/repository';
-import { createAttempt } from '../../domain/attempt';
+import { createAttempt, emptyResponse } from '../../domain/attempt';
 import type { CatalogItem } from '../../domain/catalogItem';
 import type { TestDefinition } from '../../domain/testDefinition';
-import { makeLocks, makeTimedTest } from '../../test/fixtures';
+import type { AnswerKey } from '../../domain/answerKey';
+import { makeLocks, makeScoredTest, makeTimedKey, makeTimedTest } from '../../test/fixtures';
 
 const T0 = 1_700_000_000_000;
 let clock: number;
 let repository: Repository;
 let locks: ReturnType<typeof makeLocks>;
+const loadKey = vi.fn<() => Promise<AnswerKey>>();
 
 beforeEach(() => {
   clock = T0;
   repository = createRepository({ factory: new IDBFactory() });
   locks = makeLocks();
+  loadKey.mockReset().mockImplementation(async () => makeTimedKey());
   sessionStorage.clear();
   window.scrollTo = () => {};
 });
@@ -41,8 +44,9 @@ const item = (patch: (t: TestDefinition) => void = () => {}): CatalogItem => {
 function open(path: string, entry = item(), strict = false) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const load = async () => [entry];
+  const services = { repository, locks, now: () => clock, loadKey };
   const app = (
-    <ServicesContext.Provider value={{ repository, locks, now: () => clock }}>
+    <ServicesContext.Provider value={services}>
       <ThemeProvider>
         <CatalogProvider load={load}>
           <RouterProvider router={router} />
@@ -66,7 +70,7 @@ const seed = (mode: 'full_test' | 'untimed_practice' = 'full_test') =>
 const saved = () =>
   waitFor(() => expect(document.querySelector('[data-save]')).toHaveTextContent('Uloženo'));
 
-it('celý test od spuštění po odevzdání; výsledek neukazuje nic než počet', async () => {
+it('celý test od spuštění po odevzdání; bez klíče se ukáže důvod a klíč se nenačítá', async () => {
   const user = userEvent.setup();
   const fetchSpy = vi.spyOn(globalThis, 'fetch');
   open('/katalog/synthetic-timed');
@@ -109,8 +113,9 @@ it('celý test od spuštění po odevzdání; výsledek neukazuje nic než poče
   await user.click(button('Odevzdat'));
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Odevzdat' }));
 
-  expect(await screen.findByText('Zodpovězeno 1 z 5')).toBeInTheDocument();
-  expect(screen.getByText('Klíč odpovědí není k dispozici')).toBeInTheDocument();
+  expect(await screen.findByText('Klíč odpovědí není k dispozici.')).toBeInTheDocument();
+  expect(screen.getByText(/Zodpovězeno 1 z 5/)).toBeInTheDocument();
+  expect(loadKey).not.toHaveBeenCalled();
   expect(screen.queryByRole('group', { name: 'Odpověď' })).not.toBeInTheDocument();
   expect(fetchSpy).not.toHaveBeenCalled();
   fetchSpy.mockRestore();
@@ -306,4 +311,214 @@ it('rozpracovaný pokus jde najít v seznamu a zahodit, jen když není otevřen
   running.unmount();
   await discard();
   expect(await inList.findByText('Žádný rozpracovaný pokus')).toBeInTheDocument();
+});
+
+describe('vyhodnocení', () => {
+  const scored = () => item((t) => Object.assign(t, makeScoredTest()));
+  /** Odevzdaný celý pokus: 1 správně, 2 neúplná a označená, 3 špatně, zbytek prázdný. */
+  async function submitted(id = 'a1') {
+    await repository.createAttempt(
+      createAttempt(makeTimedTest(), { id, mode: 'full_test', now: T0 }),
+    );
+    for (const [questionId, answers, markedForReview] of [
+      ['tq-1', { g1: 'A' }, false],
+      ['tq-2', { g2: 'G' }, true],
+      ['tq-3', { g1: 'A' }, false],
+    ] as const)
+      await repository.saveResponse({
+        ...emptyResponse(id, 'verbal', questionId),
+        answers,
+        markedForReview,
+      });
+    await repository.closeSection(id, 'verbal', T0 + 1, []);
+    await repository.startNextSection(id, T0 + 2);
+    await repository.closeSection(id, 'analytic', T0 + 3, []);
+  }
+  const cells = (name: string) =>
+    within(screen.getByRole('row', { name: new RegExp(`^${name}`) }))
+      .getAllByRole('cell')
+      .map((c) => c.textContent);
+
+  it('klíč se nenačte v testu ani v pauze, jen jednou po odevzdání celého pokusu', async () => {
+    open('/katalog/synthetic-timed', scored());
+    expect(await screen.findByText(/podle neoficiálního zdroje/)).toBeInTheDocument();
+    await userEvent.click(button('Spustit celý test'));
+    await userEvent.click(button('Spustit čas'));
+    await screen.findByRole('timer');
+    await userEvent.click(button('Možnost A'));
+    await saved();
+    await userEvent.click(button('Ukončit oddíl'));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Ukončit oddíl' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Spustit: Syntetický analytický' }),
+    );
+    await screen.findByRole('timer');
+    await userEvent.click(button('Odevzdat'));
+    expect(loadKey).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Odevzdat' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Výsledek' })).toBeInTheDocument();
+    expect(loadKey).toHaveBeenCalledTimes(1);
+    expect(cells('Správné')).toEqual(['1', '1', '0']);
+  });
+
+  it('počty, procenta a hrubé skóre celkem i po oddílech; výsledek se uloží s verzemi', async () => {
+    await submitted();
+    open('/pokus/a1', scored());
+    await screen.findByRole('heading', { name: 'Výsledek' });
+    expect(cells('Hrubé skóre')).toEqual(['0,67', '0,67', '0']);
+    expect(cells('Podíl správných').map((x) => x!.replace(/\s/g, ''))).toEqual([
+      '20%',
+      '33,3%',
+      '0%',
+    ]);
+    expect(cells('Špatné')).toEqual(['1', '1', '0']);
+    expect(cells('Nezodpovězené')).toEqual(['2', '0', '2']);
+    expect(cells('Neúplné')).toEqual(['1', '1', '0']);
+    expect(screen.getByText(/podle neoficiálního zdroje/)).toBeInTheDocument();
+    expect(screen.queryByText(/percentil|přijetí/i)).not.toBeInTheDocument();
+    expect(await repository.loadResult('a1')).toMatchObject({
+      keyVersion: 'k1',
+      scoringVersion: 'synteticke-1',
+      total: { correct: 1, wrong: 1, unanswered: 2, incomplete: 1, thirds: 2 },
+    });
+  });
+
+  it('rozbor: filtry, skupiny, stav slovem; nic nejde změnit', async () => {
+    await submitted();
+    const before = await repository.loadAttempt('a1');
+    open('/pokus/a1', scored());
+    await userEvent.click(await screen.findByRole('button', { name: /^Špatné \(1\)/ }));
+    expect(screen.getByRole('heading', { name: 'Úloha 3' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Odpověď' })).toHaveTextContent(
+      'Moje odpověďA ✗ špatněSprávná odpověďC',
+    );
+    expect(screen.getByRole('img', { name: 'Zadání úlohy 3' })).toHaveAttribute(
+      'src',
+      'https://h.test/tests/synthetic-timed/questions/tq-3.png',
+    );
+    await userEvent.click(button('K návratu (1)'));
+    expect(screen.getByRole('group', { name: '1. výběr (A–D)' })).toHaveTextContent(
+      'nevyplněnoSprávná odpověďB',
+    );
+    expect(screen.getByRole('group', { name: '2. výběr (E–H)' })).toHaveTextContent(
+      'G ✓ správněSprávná odpověďG',
+    );
+    expect(button('Úloha 2, neúplné, označená k návratu')).toBeInTheDocument();
+    await userEvent.click(button('Nezodpovězené a neúplné (3)'));
+    await userEvent.click(button('Další →'));
+    expect(screen.getByRole('heading', { name: 'Úloha 4' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'b' });
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(screen.queryByRole('button', { name: /^Možnost/ })).not.toBeInTheDocument();
+    expect(await repository.loadAttempt('a1')).toEqual(before);
+  });
+
+  it('dodatečné vyhodnocení: nejdřív bez klíče, po jeho doplnění výsledek a stejné odpovědi', async () => {
+    await submitted();
+    const before = await repository.loadAttempt('a1');
+    const first = open('/pokus/a1');
+    expect(await screen.findByText('Klíč odpovědí není k dispozici.')).toBeInTheDocument();
+    expect(await repository.loadResult('a1')).toBeNull();
+    first.unmount();
+    open('/pokus/a1', scored());
+    expect(await screen.findByRole('heading', { name: 'Výsledek' })).toBeInTheDocument();
+    expect(await repository.loadAttempt('a1')).toEqual(before);
+  });
+
+  it.each([
+    [
+      'neověřený klíč',
+      { answerKey: { file: 'answer-key.json', status: 'unverified' } },
+      /není ověřený/,
+    ],
+    ['jiná verze obsahu', { contentVersion: 'v2' }, /změnil/],
+    ['chybí bodování', { scoring: null }, /Bodování není definováno/],
+  ] as Array<[string, Partial<TestDefinition>, RegExp]>)(
+    '%s: důvod místo výsledku, klíč se nestáhne',
+    async (_name, patch, reason) => {
+      await submitted();
+      open(
+        '/pokus/a1',
+        item((t) => Object.assign(t, makeScoredTest(patch))),
+      );
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Výsledek' })).not.toBeInTheDocument();
+      expect(loadKey).not.toHaveBeenCalled();
+    },
+  );
+
+  it('běží-li jiný pokus téhož testu, klíč se nenačte ani u staršího odevzdaného', async () => {
+    await submitted();
+    await repository.createAttempt(
+      createAttempt(makeTimedTest(), { id: 'a2', mode: 'full_test', now: T0 + 10 }),
+    );
+    open('/pokus/a1', scored());
+    expect(await screen.findByRole('link', { name: 'Otevřít rozpracovaný pokus' })).toHaveAttribute(
+      'href',
+      '/pokus/a2',
+    );
+    expect(loadKey).not.toHaveBeenCalled();
+  });
+
+  it('nestažený klíč i neuložený výsledek jsou vidět a jdou opakovat', async () => {
+    await submitted();
+    loadKey.mockRejectedValueOnce(new Error('Síť.'));
+    vi.spyOn(repository, 'saveResult').mockRejectedValueOnce(new Error('Plné úložiště.'));
+    open('/pokus/a1', scored());
+    expect(await screen.findByText('Klíč odpovědí se nepodařilo načíst')).toBeInTheDocument();
+    await userEvent.click(button('Zkusit znovu'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Výsledek se nepodařilo uložit');
+    await userEvent.click(button('Uložit znovu'));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await screen.findByRole('heading', { name: 'Výsledek' })).toBeInTheDocument();
+    expect(await repository.loadResult('a1')).not.toBeNull();
+  });
+
+  it('dvojí odevzdání a dvojí vyhodnocení (StrictMode) nechají první výsledek', async () => {
+    await submitted();
+    const again = await repository.closeSection('a1', 'analytic', T0 + 999, []);
+    expect(again.finishedAt).toBe(T0 + 3);
+    clock = T0 + 5;
+    const first = open('/pokus/a1', scored(), true);
+    await screen.findByRole('heading', { name: 'Výsledek' });
+    const result = await repository.loadResult('a1');
+    first.unmount();
+    clock = T0 + 5000;
+    open('/pokus/a1', scored());
+    await screen.findByRole('heading', { name: 'Výsledek' });
+    expect(await repository.loadResult('a1')).toEqual(result);
+  });
+
+  it('výsledek nejde uložit k rozpracovanému pokusu', async () => {
+    await submitted();
+    open('/pokus/a1', scored());
+    await screen.findByRole('heading', { name: 'Výsledek' });
+    const result = (await repository.loadResult('a1'))!;
+    await repository.createAttempt(
+      createAttempt(makeTimedTest(), { id: 'a2', mode: 'full_test', now: T0 }),
+    );
+    await expect(repository.saveResult({ ...result, attemptId: 'a2' })).rejects.toThrow(
+      /odevzdanému/,
+    );
+    const recomputed = await repository.saveResult({ ...result, keyVersion: 'k2' });
+    expect(await repository.loadResult('a1')).toEqual(recomputed);
+  });
+
+  it('opakování oddílu založí nový pokus a původní nechá být', async () => {
+    await submitted();
+    const before = await repository.loadAttempt('a1');
+    open('/pokus/a1', scored());
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Opakovat oddíl: Syntetický analytický' }),
+    );
+    await userEvent.click(button('Spustit čas'));
+    expect(await screen.findByRole('timer')).toHaveTextContent('01:30');
+    expect(screen.getByRole('heading', { name: 'Úloha 4' })).toBeInTheDocument();
+    expect((await repository.listAttempts()).attempts).toHaveLength(2);
+    expect(await repository.loadAttempt('a1')).toEqual(before);
+  });
 });

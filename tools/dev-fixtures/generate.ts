@@ -46,6 +46,14 @@ try {
       dateLabel: 'SYNTETICKÝ květen 2024',
       variant: 'S1',
       timeLimits: { 'section-1': 600 },
+      scoring: {
+        version: 'synteticke-1',
+        unit: 'third',
+        correct: 3,
+        wrong: -1,
+        unanswered: 0,
+        source: 'syntetická vývojová data',
+      },
     }),
   );
   await stageExtract(paths);

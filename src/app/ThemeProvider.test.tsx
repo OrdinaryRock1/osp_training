@@ -16,7 +16,14 @@ beforeEach(() => {
 const Errors = () => <p>{useTheme().saveError}</p>;
 const show = () =>
   render(
-    <ServicesContext.Provider value={{ repository, locks: makeLocks(), now: () => 7 }}>
+    <ServicesContext.Provider
+      value={{
+        repository,
+        locks: makeLocks(),
+        now: () => 7,
+        loadKey: () => Promise.reject(new Error('nepoužije se')),
+      }}
+    >
       <ThemeProvider>
         <ThemeSwitcher />
         <Errors />

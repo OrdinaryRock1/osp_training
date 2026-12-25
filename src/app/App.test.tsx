@@ -76,7 +76,7 @@ describe('obsah placeholderů', () => {
   it('Výsledky bez pokusů nic nevyhodnocují', async () => {
     renderAt('/vysledky');
     expect(await screen.findByText('Zatím žádný odevzdaný pokus')).toBeInTheDocument();
-    expect(screen.getByText('Klíč odpovědí není k dispozici.')).toBeInTheDocument();
+    expect(screen.queryByText(/skóre|%/i)).not.toBeInTheDocument();
   });
 });
 

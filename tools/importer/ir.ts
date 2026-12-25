@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, nonEmptyString, positiveInt } from '../../src/domain/ids';
+import { scoringSchema } from '../../src/domain/scoring';
 import { optionLabelSchema } from '../../src/domain/testDefinition';
 
 /**
@@ -64,5 +65,7 @@ export const metaSchema = z.strictObject({
     .transform((v) => v ?? null),
   /** Ověřené limity po oddílech; chybějící oddíl = limit není ověřen (null). */
   timeLimits: z.record(idSchema, positiveInt).default({}),
+  /** Doložené bodování; chybí = není definováno. */
+  scoring: scoringSchema.nullish().transform((v) => v ?? null),
 });
 export type ImportMeta = z.output<typeof metaSchema>;

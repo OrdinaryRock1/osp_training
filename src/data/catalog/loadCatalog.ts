@@ -42,7 +42,7 @@ export function resolveCatalogUrl(
   return new URL(override ?? 'tests/catalog.json', base);
 }
 
-async function fetchJson(fetchFn: FetchFn, url: URL): Promise<unknown> {
+export async function fetchJson(fetchFn: FetchFn, url: URL): Promise<unknown> {
   let response: Response;
   try {
     response = await fetchFn(url.href, { cache: 'no-cache' });

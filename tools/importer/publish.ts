@@ -54,11 +54,12 @@ async function exists(path: string) {
 
 /** Serializace do `test.json`: prázdné nepovinné odkazy se vynechávají. */
 export function serializeTest(test: TestDefinition) {
-  const { answerKey, explanations, scoring: _scoring, ...rest } = test;
+  const { answerKey, explanations, scoring, ...rest } = test;
   return {
     ...rest,
     ...(answerKey ? { answerKey } : {}),
     ...(explanations ? { explanations } : {}),
+    ...(scoring ? { scoring } : {}),
   };
 }
 
@@ -75,10 +76,9 @@ async function readParsed<T>(
   let raw: unknown;
   try {
     raw = await readJsonFile(path);
-  } catch (error) {
-    errors.push(
-      `${label}: neplatný JSON (${error instanceof Error ? error.message : String(error)}).`,
-    );
+  } catch {
+    // Hláška JSON.parse cituje kus souboru, u klíče by tím vypsala odpovědi.
+    errors.push(`${label}: neplatný JSON.`);
     return null;
   }
   const result = parse(raw);
@@ -88,6 +88,22 @@ async function readParsed<T>(
   }
   return result.data;
 }
+
+const readMeta = (path: string, errors: string[]) =>
+  readParsed(
+    path,
+    (raw) => {
+      const r = metaSchema.safeParse(raw);
+      return r.success
+        ? { ok: true as const, data: r.data }
+        : {
+            ok: false as const,
+            errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+          };
+    },
+    'meta.json',
+    errors,
+  );
 
 /**
  * Publikace OBSAHU testu do `public/tests/<id>/`. Vyžaduje potvrzení všech otázek v kontrole
@@ -110,20 +126,7 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
     'ir.json',
     errors,
   );
-  const meta = await readParsed(
-    paths.meta,
-    (raw) => {
-      const r = metaSchema.safeParse(raw);
-      return r.success
-        ? { ok: true as const, data: r.data }
-        : {
-            ok: false as const,
-            errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
-          };
-    },
-    'meta.json',
-    errors,
-  );
+  const meta = await readMeta(paths.meta, errors);
   const confirmations = await readParsed(
     paths.contentConfirmations,
     parseContentConfirmations,
@@ -193,7 +196,7 @@ export async function publishContent(options: PublishOptions): Promise<TestDefin
       })),
     answerKey: null,
     explanations: null,
-    scoring: null,
+    scoring: meta.scoring,
   };
 
   // Verze se počítá ze zparsovaného objektu (kanonické pořadí), proto nejdřív validace.
@@ -297,7 +300,9 @@ export async function publishKey(options: PublishOptions): Promise<void> {
     ]);
   }
 
-  const answersPreview = JSON.stringify(confirmations.items.map((i) => [i.questionId, i.answer]));
+  const answersPreview = JSON.stringify(
+    confirmations.items.map((i) => [i.questionId, ...(i.groupId ? [i.groupId] : []), i.answer]),
+  );
   const built = buildVerifiedKey({
     test,
     draft,
@@ -327,4 +332,36 @@ export async function publishKey(options: PublishOptions): Promise<void> {
     await writeFile(testPath, testBackup, 'utf8');
     throw error;
   }
+}
+
+/**
+ * Zapíše do publikovaného `test.json` bodování z `meta.json`. Obsah, obrázky, klíč ani
+ * `contentVersion` se nemění, takže jde použít i u testu s publikovaným klíčem.
+ */
+export async function publishScoring(options: PublishOptions): Promise<TestDefinition> {
+  const { workRoot, publicDir, testId } = options;
+  const errors: string[] = [];
+  const testPath = join(publicDir, 'tests', testId, 'test.json');
+  const test = await readParsed(testPath, parseTestDefinition, 'test.json', errors);
+  const meta = await readMeta(workPaths(workRoot, testId).meta, errors);
+  if (!test || !meta) throw new PublishError(errors);
+  if (!meta.scoring) throw new PublishError(['meta.json neobsahuje bodování.']);
+  const old = test.scoring;
+  if (old?.version === meta.scoring.version && JSON.stringify(old) !== JSON.stringify(meta.scoring))
+    throw new PublishError(['Bodování se změnilo, ale jeho verze (`version`) zůstala stejná.']);
+
+  const updated = { ...test, scoring: meta.scoring };
+  const backup = await readFile(testPath, 'utf8');
+  try {
+    await writeFile(testPath, `${JSON.stringify(serializeTest(updated), null, 2)}\n`, 'utf8');
+    const report = await validateContent(publicDir, { allowSynthetic: options.allowSynthetic });
+    if (!report.ok)
+      throw new PublishError(
+        report.issues.filter((i) => i.level === 'error').map((i) => `${i.path}: ${i.message}`),
+      );
+  } catch (error) {
+    await writeFile(testPath, backup, 'utf8');
+    throw error;
+  }
+  return updated;
 }

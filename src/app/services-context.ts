@@ -1,14 +1,19 @@
 import { createContext, useContext } from 'react';
+import { loadAnswerKey } from '../data/catalog/loadAnswerKey';
 import { createRepository } from '../data/db/repository';
+import type { EvaluationServices } from '../services/evaluateFinished';
 import type { ExamServices } from '../services/examSession';
 
+export type AppServices = ExamServices & EvaluationServices;
+
 /** Výchozí služby. Databáze se otevře až při prvním použití. */
-export const defaultServices: ExamServices = {
+export const defaultServices: AppServices = {
   repository: createRepository(),
   locks: typeof navigator === 'undefined' ? null : (navigator.locks ?? null),
   now: () => Date.now(),
+  loadKey: (item) => loadAnswerKey(item),
 };
 
-/** Testy podstrčí vlastní databázi, zámky a hodiny. */
-export const ServicesContext = createContext<ExamServices>(defaultServices);
+/** Testy podstrčí vlastní databázi, zámky, hodiny a klíč. */
+export const ServicesContext = createContext<AppServices>(defaultServices);
 export const useServices = () => useContext(ServicesContext);

@@ -124,7 +124,7 @@ Definice testu obsahuje:
 - otázka má stabilní `id`, `order`, `image` (cesta `questions/<soubor>.png|webp` uvnitř adresáře testu), `options` (neprázdný seznam unikátních označení možností; dnes `A`–`E`, počet možností je parametr testu, ne konstanta aplikace) a `topicId` (`null`, pokud není ověřen);
 - volitelné `answerKey`: `{ "file": "answer-key.json", "status": "unverified" | "verified" }`; pokud klíč neexistuje, pole se vynechá nebo je `null`;
 - volitelné `explanations`: `{ "file": "explanations.json" }`;
-- `scoring`: zatím pouze `null`/vynecháno. Schéma bodování se přidá ve Fázi 4 spolu s doloženými pravidly; do té doby je jakákoli jiná hodnota chyba validace.
+- `scoring`: `null`/vynecháno = bodování není doložené a výsledek se nepočítá. Jinak `{ version, unit: "third", correct, wrong, unanswered, source, multiGroup }`; body jsou celé třetiny (3 = 1 bod). `multiGroup` (`rule: "all-or-wrong"`, `incomplete`, `note`) je povinné, když má test otázky se skupinami možností; `note` říká, odkud pravidlo je, a ukazuje se v aplikaci. `scoring` není součástí `contentVersion`. Při změně bodů se musí změnit `version`.
 
 Kontrolovaná omezení: `id` ve tvaru malých ASCII písmen, číslic a pomlček; unikátní `id` a `order` oddílů; unikátní `id` otázek v celém testu; kladná celá čísla pro `order` a `timeLimitSeconds`.
 
@@ -185,7 +185,7 @@ Draft vzniká pouze v importním nástroji a **nikdy se nepublikuje**. Obsahuje 
 
 Kontrola je rozdělena na dva nezávislé kroky:
 - **Kontrola obsahu** (`content-confirmations.json`): čistý obraz otázky vedle extrahovaného textu, bez jakékoli informace o klíči. Publikace obsahu vyžaduje potvrzení všech otázek.
-- **Kontrola klíče** (`key-confirmations.json`): u každé otázky `confirmed` (odpověď se shoduje s kandidátem) nebo `corrected` (uživatel zadává správnou odpověď). Bez potvrzení **všech** otázek se `verified` klíč nevytvoří. Důvod rozdělení: kontrola klíče prozrazuje odpovědi, takže ji lze provést až po absolvování testu.
+- **Kontrola klíče** (`key-confirmations.json`): u každé otázky `confirmed` (odpověď se shoduje s kandidátem) nebo `corrected` (uživatel zadává správnou odpověď). Bez potvrzení **všech** otázek se `verified` klíč nevytvoří. Důvod rozdělení: kontrola klíče prozrazuje odpovědi, takže ji lze provést až po absolvování testu. U otázky se skupinami možností se potvrzuje každá skupina zvlášť (`groupId`). Chybové hlášky nikdy neobsahují písmeno odpovědi.
 
 ### `explanations.json`
 
@@ -282,23 +282,13 @@ U náhodného výběru uložit skutečně vybraný seznam ID otázek do pokusu, 
 
 ## 7. Vyhodnocení
 
-Vyhodnocovací funkce dostane:
-- definici testu;
-- seznam ID otázek v pokusu;
-- odpovědi;
-- ověřený answer key;
-- explicitní scoring konfiguraci.
+`evaluateAttempt` (`src/domain/evaluation.ts`) je čistá funkce: dostane pokus, odpovědi, definici testu a klíč. Vrátí výsledek, nebo `not_available` a důvody; nikdy nulu ani odhad. Důvody: pokus není odevzdaný, test není dostupný, změnila se verze obsahu, klíč chybí, není ověřený nebo nesedí k testu, chybí bodování.
 
-Pokud chybí klíč nebo potřebná pravidla bodování, funkce vrátí stav `not_available` a důvod. Nesmí vrátit nulu ani odhad.
+Stav úlohy je `correct`, `wrong`, `unanswered` nebo `incomplete`. Úloha s více skupinami možností je jedna úloha: všechny skupiny správně = správně, všechny vyplněné a aspoň jedna špatně = špatně, jen část vyplněná = neúplná. U květnových testů je pravidlo pro úlohy 7–9 **podle neoficiálního zdroje**. Skóre se sčítá v celých třetinách a zaokrouhluje se až při zobrazení.
 
-Oddělit:
-- počet správných;
-- počet chybných;
-- počet nezodpovězených;
-- případné bodové skóre podle ověřených pravidel;
-- procentní úspěšnost pouze pokud je její definice jednoznačná.
+**Kdy se klíč načte** (`src/services/evaluateFinished.ts`): jen u odevzdaného pokusu, po kontrole všeho, co jde zjistit bez klíče, a jen když neběží ani není v pauze jiný pokus téhož testu. Během testu, v pauze mezi oddíly, v katalogu ani v seznamu výsledků se klíč nestahuje.
 
-Neslučovat automaticky počet správných odpovědí s oficiálním skóre nebo percentilem. Percentil lze zobrazit jen tehdy, pokud existuje ověřený podklad a popsaný výpočet.
+UI ukazuje správné, špatné, nezodpovězené a neúplné úlohy, podíl správných (ze všech úloh pokusu) a **hrubé skóre**, celkem i po oddílech. Hrubé skóre není oficiální výsledek; percentil ani šance na přijetí se nepočítají. Rozbor pokus jen čte; opakování testu nebo oddílu založí nový pokus.
 
 ## 8. Statistiky
 

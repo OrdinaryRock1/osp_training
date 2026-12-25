@@ -9,6 +9,7 @@ import {
   upcomingReason,
   type ValidCatalogItem,
 } from '../../domain/catalogItem';
+import { multiGroupText, scoringText } from '../../domain/evaluation';
 import { countQuestions } from '../../domain/testDefinition';
 import { useAttempts } from '../../hooks/useAttempts';
 import { useCatalog } from '../../hooks/useCatalog';
@@ -154,7 +155,18 @@ export function TestDetailPage() {
           <dt className="font-semibold">Vysvětlení</dt>
           <dd>{test.explanations ? 'K dispozici' : 'Nejsou k dispozici'}</dd>
           <dt className="font-semibold">Bodování</dt>
-          <dd>Není definováno</dd>
+          <dd>
+            {test.scoring ? (
+              <>
+                Hrubé skóre: {scoringText(test.scoring)}.
+                {test.scoring.multiGroup && (
+                  <> Úloha s více výběry je jedna: {multiGroupText(test.scoring)}.</>
+                )}
+              </>
+            ) : (
+              'Není definováno'
+            )}
+          </dd>
         </dl>
       </Panel>
 

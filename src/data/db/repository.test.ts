@@ -34,7 +34,7 @@ describe('migrace', () => {
   it('přechod na vyšší verzi zachová data a spustí jen chybějící migrace', async () => {
     await repo().createAttempt(attempt());
     const db = await openDatabase({ factory, migrations: V2 });
-    expect(db.version).toBe(2);
+    expect(db.version).toBe(MIGRATIONS.length + 1);
     expect([...db.objectStoreNames]).toContain('extra');
     const kept = await runTransaction(db, ['attempts'], 'readonly', (tx) =>
       asPromise(tx.objectStore('attempts').count()),
@@ -43,6 +43,16 @@ describe('migrace', () => {
     db.close();
     // Starší aplikace nad novější databází ji neotevře ani neresetuje.
     await expect(repo().listAttempts()).rejects.toMatchObject({ code: 'newer-version' });
+  });
+
+  it('databáze verze 1 (před vyhodnocením) dostane úložiště výsledků a pokus v ní zůstane', async () => {
+    const old = await openDatabase({ factory, migrations: MIGRATIONS.slice(0, 1) });
+    await runTransaction(old, ['attempts'], 'readwrite', (tx) =>
+      asPromise(tx.objectStore('attempts').add(attempt())),
+    );
+    old.close();
+    expect((await repo().loadAttempt(attempt().id))?.attempt).toEqual(attempt());
+    expect(await repo().loadResult(attempt().id)).toBeNull();
   });
 
   it('chyba migrace nechá původní databázi beze změny', async () => {

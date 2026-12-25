@@ -35,6 +35,7 @@ Doporučené object stores:
 |---|---|---|---|
 | `attempts` | `id` | Pokusy a jejich stav včetně oddílů | `testId`, `status` |
 | `responses` | složený klíč `[attemptId, questionId]` | Odpovědi po skupinách a příznak k návratu | `attemptId` |
+| `results` | `attemptId` | Souhrn vyhodnocení s verzí klíče a bodování | `testId` |
 | `settings` | `key` | Nastavení aplikace | žádné |
 
 Odpovědi mají samostatný store, takže autosave jedné odpovědi nezapisuje celý pokus. Zápis se hlásí jako uložený až po dokončení transakce (`complete`). Všechny změny stavu pokusu a jeho odpovědí, které musí být atomické, provádět v jedné transakci.
@@ -88,7 +89,7 @@ Termín má každý oddíl zvlášť, pokus jako celek žádný nemá. Aktivní 
 
 `sections[].questions` je snímek. Změna katalogu po zahájení pokusu nezmění jeho obsah. Má-li test mezitím jinou `contentVersion`, UI zobrazí chybu a odpovědi zachová.
 
-Režimy náhodného výběru a opakování chyb a pole pro výsledek vyhodnocení se přidají novou verzí schématu, až budou potřeba (Fáze 4 a 5).
+Režimy náhodného výběru a opakování chyb se přidají novou verzí schématu, až budou potřeba (Fáze 5). Výsledek vyhodnocení má vlastní store `results`.
 
 ### Response
 
@@ -109,32 +110,33 @@ interface QuestionResponse {
 
 Odpověď se ukládá po skupinách možností: úlohy 7–9 mají skupiny `g1` (A–D) a `g2` (E–H). Písmeno musí patřit do své skupiny. Stav otázky se neukládá, odvozuje se: `empty` (žádná skupina), `partial` (jen některé skupiny), `answered` (všechny). Neúplná odpověď má v přehledu i v souhrnu vlastní stav a nepočítá se jako zodpovězená.
 
-### AttemptResult (návrh pro Fázi 4, zatím neimplementováno)
+### AttemptResult
+
+Store `results` (migrace 2). Pokusy ani odpovědi se kvůli výsledku nemění, takže starší pokusy fungují dál.
 
 ```ts
+interface Tally {
+  total: number; // = correct + wrong + unanswered + incomplete
+  correct: number;
+  wrong: number;
+  unanswered: number;
+  incomplete: number; // vyplněná jen část výběrů
+  thirds: number; // hrubé skóre v celých třetinách bodu
+}
 interface AttemptResult {
-  correctCount: number;
-  incorrectCount: number;
-  unansweredCount: number;
-  /** null, pokud bodování není definováno nebo dostupné. */
-  score: number | null;
-  /** null, pokud nelze korektně vypočítat. */
-  accuracyPercent: number | null;
-  sectionResults: Array<{
-    sectionId: string;
-    correctCount: number;
-    incorrectCount: number;
-    unansweredCount: number;
-    score: number | null;
-    accuracyPercent: number | null;
-  }>;
+  schemaVersion: 1;
+  attemptId: string;
+  testId: string;
+  testContentVersion: string;
+  keyVersion: string; // z `answer-key.json`
+  scoringVersion: string; // `scoring.version` z `test.json`
   evaluatedAt: number;
-  /** = `keyVersion` z `answer-key.json`, vůči kterému bylo vyhodnoceno. */
-  answerKeyVersion: string | null;
+  total: Tally;
+  sections: Array<{ sectionId: string; tally: Tally }>;
 }
 ```
 
-Tyto počty se smějí vytvořit pouze při dostupném ověřeném klíči načteném z odděleného souboru. Ve Fázi 3 se klíč nenačítá a výsledek se neukládá.
+Výsledek vznikne při otevření odevzdaného pokusu, i dodatečně, když klíč nebo bodování přibyly později. Zápis v jedné transakci ověří, že je pokus odevzdaný a verze obsahu sedí. Výsledek se stejnou verzí klíče i bodování zůstane původní (dvojí odevzdání, dvě záložky); po změně verze se přepočítá. Správné odpovědi se do databáze neukládají, rozbor je bere z klíče při každém otevření. Procento se neukládá, dopočítává se.
 
 ### Settings
 
