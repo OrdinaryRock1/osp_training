@@ -14,12 +14,14 @@ src/
     exam/              # testovací engine, navigace, časovač
     review/            # vyhodnocení a rozbor
     practice/          # procvičovací režimy a výběr otázek
-    statistics/        # grafy a agregace historie
-    settings/          # nastavení, import/export, vymazání dat
+    history/           # výsledky a mazání
+    backup/            # export a import zálohy
+    settings/          # nastavení
   domain/              # doménové typy a čistá pravidla
   data/
     catalog/           # načtení a validace statických JSON definic
-    repositories/      # rozhraní a implementace IndexedDB
+    db/                # IndexedDB: migrace a repository
+  services/            # relace pokusu, vyhodnocení, historie, zálohy, zámky
   hooks/               # znovupoužitelné React hooks
   lib/                 # pomocné funkce bez doménové logiky
   styles/              # globální styly a design tokeny
@@ -121,7 +123,7 @@ Definice testu obsahuje:
 - `contentVersion`: hash obsahu testu (16 hex znaků). Počítá ho jedna sdílená funkce `computeContentVersion` (`tools/content/contentVersion.ts`) z kanonického popisu oddílů a otázek (id, `order`, obrázek, možnosti; řazeno podle `order`, nezávisle na pořadí klíčů v JSON) a z bajtů obrázků. **Nezahrnuje** název, metadata, časové limity, témata, `answerKey` ani `explanations`, takže jejich pozdější doplnění nebo ověření neznehodnotí ověřený klíč. Publikace verzi zapisuje a `validate:content` ji **vynucuje**: ručně upravený `test.json` (přeházené otázky, jiné možnosti, jiný obrázek) s původní verzí je chyba, takže nemůže zdědit platný klíč. Klíč se k verzi váže polem `testContentVersion`;
 - `title` a `metadata`: `source` (identifikace zdroje), `verified` (boolean) a volitelné `date` (ISO `YYYY-MM` nebo `YYYY-MM-DD`, jen pro řazení), `dateLabel` a `variant`. Datum, označení a varianta jsou volitelné; chybějící hodnoty se zobrazují jako „Neuvedeno“, nikdy se nedomýšlejí;
 - pole `sections` v pořadí; oddíl má stabilní `id`, `title`, `order`, `timeLimitSeconds` a `questions`. **`timeLimitSeconds: null` znamená „limit není ověřen“**, nikoli „bez limitu“ ani 0. Režim bez limitu je uživatelská volba procvičování;
-- otázka má stabilní `id`, `order`, `image` (cesta `questions/<soubor>.png|webp` uvnitř adresáře testu), `options` (neprázdný seznam unikátních označení možností; dnes `A`–`E`, počet možností je parametr testu, ne konstanta aplikace) a `topicId` (`null`, pokud není ověřen);
+- otázka má stabilní `id`, `order`, `image` (cesta `questions/<soubor>.png|webp` uvnitř adresáře testu), `options` (neprázdný seznam unikátních označení možností; `A`–`H`; u SCIO testů `A`–`D` a u úloh 7–9 dvě skupiny `optionGroups` `A`–`D` a `E`–`H`; počet je parametr testu, ne konstanta aplikace) a `topicId` (`null`, pokud není ověřen);
 - volitelné `answerKey`: `{ "file": "answer-key.json", "status": "unverified" | "verified" }`; pokud klíč neexistuje, pole se vynechá nebo je `null`;
 - volitelné `explanations`: `{ "file": "explanations.json" }`;
 - `scoring`: `null`/vynecháno = bodování není doložené a výsledek se nepočítá. Jinak `{ version, unit: "third", correct, wrong, unanswered, source, multiGroup }`; body jsou celé třetiny (3 = 1 bod). `multiGroup` (`rule: "all-or-wrong"`, `incomplete`, `note`) je povinné, když má test otázky se skupinami možností; `note` říká, odkud pravidlo je, a ukazuje se v aplikaci. `scoring` není součástí `contentVersion`. Při změně bodů se musí změnit `version`.
@@ -149,7 +151,7 @@ Kontrolovaná omezení: `id` ve tvaru malých ASCII písmen, číslic a pomlček
           "id": "<question-id>",
           "order": 1,
           "image": "questions/<question-id>.webp",
-          "options": ["A", "B", "C", "D", "E"],
+          "options": ["A", "B", "C", "D"],
           "topicId": null
         }
       ]
@@ -177,7 +179,7 @@ Hodnoty v ostrých závorkách jsou zástupné; příklad není skutečný test.
 
 - `status` je `unverified` nebo `verified`. `verified` vyžaduje `verifiedAt` (ISO čas); `unverified` ho mít nesmí.
 - Klíč se nikdy nevkládá do `test.json` ani do obrázků.
-- **Pravidlo použitelnosti klíče pro vyhodnocení** (`checkAnswerKey`): klíč je použitelný, pouze když (1) `test.json` i klíč mají stav `verified`, (2) `testId` a `testContentVersion` klíče odpovídají testu, (3) každá odpověď patří k existující otázce a je jednou z jejích `options` a (4) klíč pokrývá všechny otázky testu. Nesoulad stavů, verzí nebo pokrytí je diagnostika s důvodem a klíč se nepoužije. Fáze 4 může pravidlo pokrytí zjemnit; do té doby platí konzervativní varianta (částečný klíč nikdy nevede k výsledku).
+- **Pravidlo použitelnosti klíče pro vyhodnocení** (`checkAnswerKey`): klíč je použitelný, pouze když (1) `test.json` i klíč mají stav `verified`, (2) `testId` a `testContentVersion` klíče odpovídají testu, (3) každá odpověď patří k existující otázce a je jednou z jejích `options` a (4) klíč pokrývá všechny otázky testu. Nesoulad stavů, verzí nebo pokrytí je diagnostika s důvodem a klíč se nepoužije. Platí konzervativní varianta: částečný klíč nikdy nevede k výsledku.
 
 ### `answer-key.draft.json` a potvrzení
 
@@ -235,7 +237,7 @@ Publikace povoluje pouze seznam souborů (`test.json`, `questions/*`, `answer-ke
 
 Fáze 2a staví a testuje mechaniku pipeline na syntetickém PDF vytvořeném lokálně z jasně smyšleného obsahu. Ladění na skutečném SCIO PDF (layout, tabulky, matematika, falešně tučné písmo, OCR) je Fáze 2b.
 
-**Důležitá hranice statické aplikace:** oddělený soubor není bezpečnostní ochrana. Pokud `answer-key.json` je součástí statického webu, technicky jej lze stáhnout nebo prohlédnout. Oddělení zajišťuje, že klíč není viditelný v testovacím UI ani v otázkových obrázcích, nikoli že jej lze utajit před technicky zdatným uživatelem. Skutečné utajení klíče by vyžadovalo serverové vyhodnocování, které je mimo rozsah projektu.
+**Důležitá hranice statické aplikace:** oddělený soubor není bezpečnostní ochrana. Pokud `answer-key.json` je součástí statického webu, technicky jej lze stáhnout nebo prohlédnout. Proto se `dist/` nesmí nahrát na web. Oddělení zajišťuje, že klíč není viditelný v testovacím UI ani v otázkových obrázcích, nikoli že jej lze utajit před technicky zdatným uživatelem. Skutečné utajení klíče by vyžadovalo serverové vyhodnocování, které je mimo rozsah projektu.
 
 ## 6. Testovací engine
 
@@ -258,7 +260,13 @@ Pravidla oddílů (rozhodnutí uživatele, 24. 12. 2026):
 - oddíl lze ukončit dřív, čas se nepřevádí a vrátit se nelze;
 - po termínu se oddíl jednou automaticky uzavře k času termínu, i po obnovení stránky; další se sám nespustí.
 
-Čas se bere ze systémových hodin zařízení. Jejich ruční posunutí zbývající čas změní; aplikace bez serveru to spolehlivě nepozná.
+Uložený konec oddílu (`deadlineAt`) se porovnává s časem aplikace (`src/lib/clock.ts`), jeden pro celou stránku, takže ho stejně vidí pokus i zámek klíče. Čas aplikace = větší z (minulá hodnota + uplynulý monotónní čas) a systémového času:
+
+- posun hodin zpět během otevřené stránky nepřidá žádný čas;
+- uspání se započítá, i když monotónní hodiny během spánku stojí;
+- posun hodin dopředu nejde od takového uspání odlišit, proto se počítá jako uplynulý čas a může oddíl ukončit;
+- rozdíl nad 30 s ukáže u pokusu upozornění;
+- po obnovení stránky monotónní kotva chybí (nic se navíc neukládá): posun zpět provedený mezitím čas vrátí, ohlásí se jen, když jsou hodiny před začátkem oddílu.
 
 ### Relace pokusu
 
@@ -306,7 +314,7 @@ Pravidla jsou v `docs/DATABASE.md`, oddíl 9. Typ úlohy (`topicId`) vzniká př
 
 Čas na otázku se přičítá jen, když je otázka zobrazená a dokument viditelný; mezera delší než 2 s (uspání) se nepočítá. Zapisuje se každých 5 s a při ukončení oddílu.
 
-Grafy kreslí Recharts, načítaný až s Dashboardem. Percentil se nepočítá.
+Grafy kreslí Recharts, načítaný až s grafem na Dashboardu; totéž ukazuje textový seznam pod nimi a samotné grafy jsou pro čtečky skryté. Percentil se nepočítá.
 
 ## 9. Import a export
 
@@ -325,7 +333,7 @@ Import nesmí bez potvrzení přepsat existující data. Nabídnout bezpečnou s
 
 - Katalog nelze načíst: vysvětlit problém s datovým souborem.
 - Definice testu neprojde validací: označit test jako nedostupný a uvést konkrétní diagnostiku.
-- Obrázek otázky chybí: zobrazit identifikaci otázky a cestu; neumožnit odevzdat pokus jako kompletní, dokud uživatel nerozhodne, zda pokračovat podle definovaných pravidel.
+- Obrázek otázky chybí: zobrazit identifikaci otázky, cestu a „Zkusit znovu“. Odevzdání to neblokuje.
 - IndexedDB není dostupná nebo zápis selže: jasně varovat před rizikem ztráty dat; nehlásit úspěšné uložení.
 - Klíč chybí: umožnit absolvování, ale deaktivovat hodnocení správnosti.
 - Statistiky nemají dost dat: zobrazit prázdný stav.
@@ -337,6 +345,8 @@ Import nesmí bez potvrzení přepsat existující data. Nabídnout bezpečnou s
 - Klávesové zkratky nesmí kolidovat s psaním do formulářů.
 - Na mobilu zachovat snadno dosažitelnou navigaci a čitelnou velikost obrázku; umožnit jeho zvětšení bez ztráty vybrané odpovědi.
 - Respektovat `prefers-reduced-motion` a nepoužívat animace, které nejsou funkčně potřebné.
+- Když prvek s fokusem zmizí nebo se vypne, `useFocusRescue` přesune fokus na blízký ovládací prvek nebo na nadpis stránky.
+- Obrázek otázky má popis s číslem úlohy a testem (ne s přepisem zadání).
 
 ## 12. Testování architektury
 

@@ -10,7 +10,7 @@ V `docs/` je **9 PDF** (ne jedno): leden 2025, duben 2025 A, květen 2025 A/B, b
 
 - 63 otázek v každém testu má jednu skupinu **A–D**.
 - Otázky 7–9 mají **dvě skupiny: A–D a E–H** s nadpisy skupin (synonymum / antonymum) a v každé skupině se vybírá zvlášť. Totéž ve všech 9 PDF.
-- Formát A–E se nevyskytuje. Návrh modelu: otázka má 1–2 skupiny možností, klíč má jednu odpověď na skupinu. Schválená schémata 2a (`src/domain`) jsem neměnil; změna schématu čeká na schválení.
+- Formát A–E se nevyskytuje. Návrh modelu: otázka má 1–2 skupiny možností, klíč má jednu odpověď na skupinu. Model je schválený a implementovaný (`optionGroups`).
 - Sdílené bloky (instrukce, „TEXT K ÚLOHÁM n AŽ m“, grafy, tabulky) jsou samostatné kontextové bloky s rozsahem otázek.
 
 ## Označení správné odpovědi

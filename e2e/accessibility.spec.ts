@@ -209,3 +209,30 @@ test('fokus po smazání v rozpracovaném výběru zůstane na stránce', async 
   await expect(discard).toHaveCount(0);
   await expect.poll(async () => (await focused(page)).name).not.toBe('body');
 });
+
+test('na 390 px nic nepřetéká do strany', async ({ page, app }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fits = async (state: string) => {
+    await expect(page.locator('main h1').first()).toBeVisible();
+    const over = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(over, state).toBe(0);
+  };
+  await completeFullTest(page, app);
+  await fits('rozbor');
+  for (const route of [
+    '',
+    'katalog',
+    'katalog/synthetic-e2e',
+    'test',
+    'procvicovani',
+    'vysledky',
+    'nastaveni',
+  ]) {
+    await page.goto(app.url(route));
+    await fits(route);
+  }
+  await start(page, app);
+  await fits('řešení');
+});

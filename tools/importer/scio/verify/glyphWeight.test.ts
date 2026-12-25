@@ -45,7 +45,7 @@ describe('síla tahů stejných znaků mezi možnostmi', () => {
   beforeAll(async () => {
     browser = await launchBrowser();
   }, 60_000);
-  afterAll(() => browser?.close());
+  afterAll(() => browser?.close(), 60_000);
 
   const options = ['m=v+3', 'm=v−3', 'm=3+v', 'm=v+s'];
 

@@ -13,7 +13,7 @@ Hlavním vstupem je jedno oficiální PDF testu, ve kterém jsou správné možn
 3. **Klíč může chybět.** Pokud není k dispozici ověřený klíč odpovědí, test lze absolvovat a uložit, ale nelze zobrazit vypočtenou úspěšnost ani označit odpovědi za správné či chybné. UI musí jasně uvést „Klíč odpovědí není k dispozici“.
 4. **Lokální data.** Výsledky, rozpracované pokusy a nastavení zůstávají v IndexedDB daného prohlížeče. JSON a obrázky testů jsou statické soubory aplikace.
 5. **Bez backendu.** Nepřidávat API server, autentizaci, cloudové úložiště, analytické trackery ani externí databázi.
-6. **Statický hosting.** Cesty k assetům a načítání katalogu musí fungovat po sestavení i při nasazení do podadresáře. Konfigurace Vite musí respektovat relativní/konfigurovatelný `base`.
+6. **Statický web jen lokálně.** Sestavení obsahuje klíče a testy, proto se nesmí nahrát na web; spouští se přes `npm start`. Cesty k assetům a katalogu přesto fungují i v podadresáři. Konfigurace Vite musí respektovat relativní/konfigurovatelný `base`.
 7. **Oddělit otázky a řešení.** Uživateli se nikdy nesmí zobrazit tučné zvýraznění správné odpovědi převzaté z původního PDF. Otázkový obsah a klíč odpovědí musí být ve dvou samostatných souborech a ve výsledném UI nesmí být klíč vykreslován během testu.
 8. **Oddělit obsah a logiku.** Přidání dalšího testu má vyžadovat přidání jeho adresáře, obrázků a JSON metadat, nikoli změnu komponent nebo aplikační logiky.
 
@@ -32,7 +32,7 @@ Hlavním vstupem je jedno oficiální PDF testu, ve kterém jsou správné možn
 - Neúplný/nezveřejněný test může být skrytý nebo označený jako připravovaný; nesmí být spustitelný, dokud nemá potřebné podklady.
 
 ### Testovací prostředí
-- Obrázek otázky jako hlavní obsah; odpovědi A–E jako samostatné ovládací prvky.
+- Obrázek otázky jako hlavní obsah; možnosti jako samostatné ovládací prvky (A–D, u úloh 7–9 dvě skupiny A–D a E–H).
 - Navigace vpřed/vzad a přímý přechod na otázku.
 - Přehled otázek se stavy: nezodpovězená, zodpovězená, označená k návratu; kombinace stavů musí být vizuálně rozlišitelná.
 - Automatické ukládání odpovědí a obnovitelnost rozpracovaného pokusu.
@@ -52,7 +52,7 @@ Hlavním vstupem je jedno oficiální PDF testu, ve kterém jsou správné možn
 - Historie pokusů a statistiky podle oddílu.
 - Průměrný čas na otázku pouze tam, kde jsou dostupné smysluplné časové údaje.
 - Export/import lokálních dat jako verzovaná záloha.
-- Nastavení vzhledu, výchozího režimu a vymazání historie.
+- Nastavení vzhledu, záloha dat a vymazání všech dat; historie se maže na stránce Výsledky.
 
 ## 4. Doménové pojmy
 
@@ -61,7 +61,7 @@ Hlavním vstupem je jedno oficiální PDF testu, ve kterém jsou správné možn
 - **Otázka (question):** položka oddílu s identifikátorem, pořadím a cestou k obrázku; text otázky se ručně nepřepisuje.
 - **Klíč (answer key):** ověřené správné odpovědi, volitelná součást dat.
 - **Pokus (attempt):** lokální uživatelská instance testu nebo procvičování.
-- **Odpověď (response):** vybraná možnost A–E nebo prázdná hodnota.
+- **Odpověď (response):** vybraná možnost za každou skupinu možností (A–H podle otázky) nebo prázdná hodnota.
 - **Výsledek (result):** odvozené vyhodnocení pokusu, které lze vytvořit jen při dostupném klíči a pravidlech bodování.
 
 ## 5. Designový směr
@@ -96,7 +96,7 @@ Konkrétní verze balíčků se zvolí při inicializaci projektu podle aktuáln
 - Sdílení výsledků mezi zařízeními.
 - Synchronizace do cloudu.
 - Automatické stahování nebo parsování PDF přímo v aplikaci.
-- OCR, automatické ořezávání nebo generování otázek.
+- OCR, ořezávání v aplikaci nebo generování otázek (automatické výřezy dělá jen lokální importní nástroj).
 - Oficiální predikce percentile, skóre nebo přijímacích šancí bez doloženého výpočtu a vstupních dat.
 - Vkládání neověřených správných odpovědí.
 

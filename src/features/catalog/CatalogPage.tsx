@@ -155,7 +155,7 @@ export function CatalogPage() {
         <Panel>
           <EmptyState
             title="Katalog je zatím prázdný"
-            description="Žádný test nebyl přidán. Postup přidání testu je popsán v README (sekce Přidání dalšího testu)."
+            description="Žádný test nebyl přidán. Postup přidání testu je popsán v README (sekce Jak přidat další test)."
           />
         </Panel>
       )}

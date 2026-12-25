@@ -163,6 +163,9 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] `scio:verify` hlásí REVIEW u úloh 24–39 a 60–66 bez společného textu.
 
 ### Akceptační kritéria
+
+Ověřeno unit, integračními a E2E testy (Edge, Firefox) nad syntetickými daty.
+
 - Historie pokusů a statistiky se po reloadu a restartu prohlížeče zobrazí ze stejných dat (repository je z Fáze 3).
 - Import/export zachová data a odmítne nekompatibilní či poškozené soubory.
 - Statistiky nezobrazují chybějící data jako nulu.
@@ -171,21 +174,22 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 ## Fáze 6 — Testování, optimalizace a dokončení
 
 ### Úkoly
-- [ ] Doplnit unit testy doménových pravidel.
-- [ ] Doplnit integrační testy IndexedDB a import/exportu.
-- [ ] Doplnit E2E testy hlavních uživatelských scénářů.
-- [ ] Ověřit chování časovače po reloadu, uspání zařízení a změně systémového času.
-- [ ] Ověřit nasazení do kořenové cesty i podadresáře.
-- [ ] Optimalizovat velikost obrázků a jejich načítání.
-- [ ] Zkontrolovat přístupnost, kontrast, ovládání klávesnicí a mobilní layout.
-- [ ] Zkontrolovat, že produkční build neobsahuje syntetické testovací záznamy.
-- [ ] Dokončit README a postup přidávání nových testů.
+- [x] Doplnit unit testy doménových pravidel (hodiny, statický server).
+- [x] Integrační testy IndexedDB a import/exportu.
+- [x] E2E testy hlavních scénářů v Edge a Firefoxu (`e2e/`).
+- [ ] Časovač po reloadu, uspání a změně systémového času: reload a posun hodin ověřené E2E; **skutečné uspání počítače vyzkoušené není**.
+- [x] Nasazení do kořenové cesty i podadresáře.
+- [x] Načítání obrázků: další se načítá předem, grafy až na Dashboardu. Formát obrázků se rozhodnutím uživatele nemění.
+- [ ] Přístupnost: axe v obou režimech, kontrast a klávesnice ověřené; **čtečka obrazovky vyzkoušená není**.
+- [x] Produkční build neobsahuje syntetické záznamy (`verify:dist`).
+- [x] README a postup přidávání testů.
+- [x] `npm start` na pevné adrese `http://localhost:5173`.
 
 ### Akceptační kritéria
-- Všechny automatizované testy a produkční build procházejí.
-- Aplikace funguje bez backendu a bez síťových API.
-- Neexistují známé cesty, které by zobrazily neověřené odpovědi jako správné.
-- Uživatel může přidat nový test pouze pomocí statických souborů a katalogového záznamu.
+- [x] Automatizované testy a produkční build procházejí.
+- [x] Aplikace funguje bez backendu a bez síťových API.
+- [x] Neexistují známé cesty, které by zobrazily neověřené odpovědi jako správné.
+- [x] Nový test se přidá jen statickými soubory a katalogovým záznamem.
 
 ## Otevřené technické úkoly (neblokující)
 
@@ -194,18 +198,18 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 - [x] **Fáze 3:** přesunout volbu tématu z `localStorage` do IndexedDB store `settings`. IndexedDB je asynchronní, takže inline skript v `index.html` ji před vykreslením nepřečte. Zachovat zrcadlo hodnoty v `localStorage` pro tento skript a udržovat obě místa synchronní.
 - [ ] Rozdělit `tsconfig` na část pro aplikaci (bez typů `node` a `vitest/globals`) a část pro konfigurační soubory a testy. Dnes projdou typy `node` i v prohlížečovém kódu.
 - [ ] Po podpoře v pluginech přejít na ESLint 10 (`eslint-plugin-jsx-a11y`) a TypeScript 7 (`typescript-eslint`). Dnes: ESLint 9.39 (vydání již neudržované) a TypeScript 6.0.
-- [ ] **Fáze 6:** převést ruční ověřování v prohlížeči na Playwright E2E v repozitáři: přepínání tématu a režim „Systém“, nasazení do podadresáře, klávesnice, focus trap dialogu, absence externích požadavků. Dosud běželo jen z jednorázového skriptu mimo projekt.
+- [x] **Fáze 6:** převést ruční ověřování v prohlížeči na Playwright E2E v repozitáři: přepínání tématu a režim „Systém“, nasazení do podadresáře, klávesnice, focus trap dialogu, absence externích požadavků. Dosud běželo jen z jednorázového skriptu mimo projekt.
 - [ ] **Fáze 6:** ruční kontrola se čtečkou obrazovky (dosud ověřeno jen automaticky a klávesnicí).
 - [ ] Volitelné: vlastní (self-hosted) písmo blíže referenčnímu návrhu; dnes systémový font stack.
 - [ ] Volitelné: zlepšit vzhled neaktivních tlačítek na zeleném pásu (`opacity: 0.5` snižuje kontrast; neaktivní prvky jsou podle WCAG vyjmuty, ale čitelnost je horší).
 
 ### Zbylé z Fáze 2a
 
-- [ ] **Fáze 6:** zmenšit velikost bundlu (po přidání Zod je ~430 kB, ~132 kB gzip); zvážit modulární import nebo `zod/mini`.
-- [ ] **Fáze 6:** optimalizace obrázků otázek (dnes PNG s `deviceScaleFactor: 2`; zvážit WebP).
+- [ ] Volitelné: zmenšit hlavní balík (~539 kB, ~163 kB gzip; Recharts je zvlášť ~412 kB); zvážit modulární import nebo `zod/mini`.
+- [x] Obrázky otázek zůstávají PNG (rozhodnutí uživatele ve Fázi 6).
 - [ ] Rekonstruktor `reconstructSimple` rozumí jen syntetickému rozvržení; skutečný rekonstruktor patří do Fáze 2b (rozhraní `Reconstructor` je připravené).
 - [ ] Importní nástroj zatím nemá rozhraní pro zadávání potvrzení: potvrzení se vyplňují ručně v JSON souborech (šablony mají nevalidní hodnotu `TODO`, aby šlo nevyplněné potvrzení poznat). Případné interaktivní rozhraní zvážit ve Fázi 2b.
-- [ ] Obrázek otázky nyní obsahuje zadání i znění možností (viz otevřená otázka níže); tlačítka A–E ve Fázi 3 jsou jen ovládací prvky.
+- [ ] Obrázek otázky nyní obsahuje zadání i znění možností (viz otevřená otázka níže); tlačítka možností ve Fázi 3 jsou jen ovládací prvky.
 - [ ] Vysvětlení (`explanations.json`) mají schéma a validaci, ale žádný nástroj je zatím nevytváří (Fáze 2b, jen pokud jsou ve zdroji).
 
 ### Změny plánu schválené 21. 12. 2026 (provedeno v tomto dokumentu)
@@ -217,12 +221,12 @@ Stav: analytická pipeline hotová a schválená (`npm run scio -- docs`, výsle
 ### Dosud nerozhodnuto (otevřené otázky)
 - [x] Test s `metadata.verified: false` je „Připravuje se“ a nespustí se v běžném režimu (rozhodnuto uživatelem, implementováno). Interní náhled je úkol Fáze 3.
 - [ ] Kontrola obsahu proti zdrojovému PDF prozrazuje klíč (odpovědi jsou tučně). Bez maskování ve Fázi 2b ověřuje jen shodu obrazu s IR textem.
-- [ ] Rozhodnout model časových limitů po oddílech (dnes jeden `deadlineAt` na pokus) a pravidla přechodu mezi oddíly. Nutné doložit z podkladů.
+- [x] Rozhodnuto (každý oddíl má vlastní termín). Původní otázka: model časových limitů po oddílech (dnes jeden `deadlineAt` na pokus) a pravidla přechodu mezi oddíly. Nutné doložit z podkladů.
 - [x] Pokus odevzdaný bez klíče se vyhodnotí dodatečně při dalším otevření; odpovědi se nemění.
-- [ ] Počet možností: analýza skutečných PDF ukázala A–D a u úloh 7–9 dvě skupiny A–D/E–H (ne A–E). Čeká na schválení návrhu modelu a případné změny schématu klíče (odpověď na skupinu). Do rozhodnutí `test.json` uvádí možnosti explicitně u každé otázky.
+- [x] Počet možností (schváleno a implementováno): analýza skutečných PDF ukázala A–D a u úloh 7–9 dvě skupiny A–D/E–H (ne A–E). Čeká na schválení návrhu modelu a případné změny schématu klíče (odpověď na skupinu). Do rozhodnutí `test.json` uvádí možnosti explicitně u každé otázky.
 - [ ] Rozhodnout postup, když uživatel klíč kontroluje i test absolvuje: kontrola klíče prozrazuje odpovědi. Kontrola obsahu a kontrola klíče jsou proto oddělené kroky a klíč lze ověřit až po pokusu (viz Fáze 2a).
-- [ ] Rozhodnout textovou alternativu k obrázkům otázek (přístupnost). Čistá reprezentace obsahuje text zadání i možností, takže by šlo použít jako `alt` (do veřejného `test.json` zatím nepatří).
-- [ ] Rozhodnout mechanismus souběhu více tabů (návrh: Web Locks a kontrola stavu v transakci).
+- [x] Rozhodnuto ve Fázi 6: popis s číslem úlohy a testem. Původní otázka: textovou alternativu k obrázkům otázek (přístupnost). Čistá reprezentace obsahuje text zadání i možností, takže by šlo použít jako `alt` (do veřejného `test.json` zatím nepatří).
+- [x] Souběh více tabů je vyřešený ( Web Locks a kontrola stavu v transakci).
 - [x] Opraveno číslování v dokumentech (`ARCHITECTURE.md` sekce 6 a 7 a dál, `PROJECT_CONTEXT.md` sekce 8).
 - [ ] Doplnit chybějící úkoly pro režimy `random_practice` a `untimed_practice` a číselník témat (`topicId`).
 

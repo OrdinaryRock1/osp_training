@@ -96,7 +96,7 @@ Termín má každý oddíl zvlášť, pokus jako celek žádný nemá. Aktivní 
 
 `sections[].questions` je snímek. Změna katalogu po zahájení pokusu nezmění jeho obsah. Má-li test mezitím jinou `contentVersion`, UI zobrazí chybu a odpovědi zachová.
 
-Režimy náhodného výběru a opakování chyb se přidají novou verzí schématu, až budou potřeba (Fáze 5). Výsledek vyhodnocení má vlastní store `results`.
+Náhodný výběr a chybné otázky mají záznam pokusu verze 2 (viz „Výběr otázek“). Výsledek vyhodnocení má vlastní store `results`.
 
 ### Response
 
@@ -170,7 +170,7 @@ Výchozí hodnoty mají být definované v aplikaci, ne zapisované do databáze
 - ID testu, oddílu a otázky musí být stabilní, unikátní a nezávislé na zobrazovaném názvu.
 - Doporučený formát je malými písmeny, ASCII, oddělený pomlčkami; datum/varianta lze zahrnout, pokud je ověřená.
 - ID otázky musí být unikátní alespoň v rámci testu. V IndexedDB se proto odpověď identifikuje kombinací `attemptId + questionId`; pokud je potřeba globální unikátnost, použít složené `testId/sectionId/questionId`.
-- ID pokusu generovat lokálně pomocí `crypto.randomUUID()` s bezpečným fallbackem pouze pokud bude nutný pro podporované prohlížeče.
+- ID pokusu generovat lokálně pomocí `crypto.randomUUID()`.
 
 ## 5. Životní cyklus pokusu
 
