@@ -229,6 +229,20 @@ test('posun hodin dopředu (i probuzení z uspání) se počítá do času', asy
   await expect(page.getByText('Systémové hodiny se během pokusu posunuly')).toBeVisible();
 });
 
+test('posun hodin, který test ukončí, je vidět i u výsledku', async ({ page, app }) => {
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + ((window as unknown as { skew?: number }).skew ?? 0);
+  });
+  await start(page, app);
+  await finish(page, 'Ukončit oddíl');
+  await page.getByRole('button', { name: /^Spustit: / }).click();
+  await expect(page.getByRole('timer')).toBeVisible();
+  await page.evaluate(() => ((window as unknown as { skew: number }).skew = 3_600_000));
+  await expect(page.locator('[data-score]')).toBeVisible();
+  await expect(page.getByText('Systémové hodiny se během pokusu posunuly')).toBeVisible();
+});
+
 test('s dokončeným pokusem v historii se klíč během dalšího nestáhne', async ({
   page,
   context,

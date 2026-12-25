@@ -370,7 +370,9 @@ export class ExamSession {
     const now = this.services.now();
     // Po obnovení stránky monotónní kotva chybí; čas před začátkem oddílu prozradí posun zpět.
     const started = activeSection(attempt)?.startedAt ?? null;
+    // Jen u rozpracovaného pokusu: starší dokončené pokusy s dnešním posunem nesouvisejí.
     if (
+      attempt.status === 'in_progress' &&
       !this.snapshot.clockShifted &&
       (this.services.clockShifted?.() || (started !== null && now < started - CLOCK_TOLERANCE_MS))
     )

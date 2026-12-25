@@ -115,7 +115,13 @@ function AttemptScreen({ session, snapshot }: { session: ExamSession; snapshot: 
       </PageContainer>
     );
   if (attempt.status !== 'in_progress')
-    return <FinishedAttempt attempt={attempt} responses={snapshot.responses} />;
+    return (
+      <>
+        {/* Posun hodin mohl test sám ukončit; bez hlášení by nebylo jasné proč. */}
+        <ClockAlert snapshot={snapshot} />
+        <FinishedAttempt attempt={attempt} responses={snapshot.responses} />
+      </>
+    );
   return <Running session={session} snapshot={snapshot} attempt={attempt} />;
 }
 
@@ -219,8 +225,9 @@ function ClockAlert({ snapshot }: { snapshot: ExamSnapshot }) {
       role="alert"
       className="bg-warning-bg px-4 py-2 text-sm font-semibold text-warning-fg sm:px-6"
     >
-      Systémové hodiny se během pokusu posunuly. Posun zpět čas nepřidá; posun dopředu se počítá
-      jako uplynulý čas, stejně jako uspání počítače. Zkontrolujte čas v počítači.
+      Systémové hodiny se během pokusu posunuly. Posun dopředu se počítá jako uplynulý čas, stejně
+      jako uspání počítače. Posun zpět čas nepřidá, dokud je stránka otevřená. Zkontrolujte čas v
+      počítači.
     </p>
   );
 }

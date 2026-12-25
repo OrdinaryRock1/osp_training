@@ -22,7 +22,7 @@ Potom otevřete **http://localhost:5173**. Ukončíte ji `Ctrl+C`.
 - **Klávesy při řešení:** `A`–`H` vybere nebo zruší možnost, `←`/`→` přechází mezi úlohami, `M` označí k návratu.
 - **Po odevzdání** uvidíte hrubé skóre a rozbor. Na stránce „Procvičit“ jsou chybné otázky a náhodný výběr.
 - **Zálohujte.** Vymazání dat prohlížeče pokusy smaže. Zálohu stáhnete a obnovíte v Nastavení; aplikace ji po každých 5 dokončených pokusech připomene.
-- **Hodiny počítače.** Posun zpět čas pokusu nepřidá. Posun dopředu se počítá jako uplynulý čas (nejde ho odlišit od uspání). Aplikace v obou případech ukáže upozornění.
+- **Hodiny počítače.** Posun zpět čas pokusu nepřidá, dokud je stránka otevřená; po obnovení stránky ho vrátí. Posun dopředu se počítá jako uplynulý čas a může oddíl ukončit; aplikace ho od uspání záměrně neodlišuje. Posun během otevřené stránky aplikace ohlásí, po obnovení stránky jen tehdy, když jsou hodiny před začátkem oddílu.
 
 ## Jak přidat další test
 
