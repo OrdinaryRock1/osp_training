@@ -121,9 +121,11 @@ async function trapped(page: Page) {
   }
 }
 
+/** Fokus i obrys v jednom čtení; Firefox je po zapnutí tlačítka může měnit ještě při překreslení. */
 const expectFocus = async (page: Page, name: RegExp) => {
-  await expect.poll(async () => (await focused(page)).name).toMatch(name);
-  expect((await focused(page)).visible, `není vidět fokus na ${name}`).toBe(true);
+  await expect
+    .poll(() => focused(page), { message: `fokus s obrysem na ${name}` })
+    .toMatchObject({ name: expect.stringMatching(name), visible: true });
 };
 
 test('celý průchod jen klávesnicí', async ({ page, app }) => {
