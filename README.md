@@ -4,7 +4,7 @@ Soukromá aplikace pro procvičování SCIO OSP testů. Běží jen na tomto po�
 
 > ## ⚠️ Složku `dist/` nikdy nenahrávejte na web
 >
-> Obsahuje **klíče správných odpovědí** i **celé testy**. Kdokoli by si je mohl stáhnout. Totéž platí pro `public/tests/`, `tools/work/`, PDF v `docs/` a ZIP archivy. Aplikace se má jen spouštět u vás přes `npm start`.
+> Obsahuje **klíče správných odpovědí** i **celé testy**. Kdokoli by si je mohl stáhnout. Totéž platí pro `public/tests/`, `tools/work/`, PDF v `docs/` a ZIP archivy. S testy se má spouštět jen u vás přes `npm start`. Workflow `pages.yml` nasazuje na GitHub Pages pouze aplikaci s prázdným katalogem.
 
 ## Jak aplikaci používat
 
