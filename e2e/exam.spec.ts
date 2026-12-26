@@ -164,6 +164,10 @@ test('smazání pokusu otevřeného v jiné záložce se odmítne', async ({ pag
 
   await page.close();
   await second.goto(app.url('vysledky'));
+  // Zámek zavřené záložky prohlížeč uvolňuje se zpožděním.
+  await expect
+    .poll(() => second.evaluate(async () => (await navigator.locks.query()).held?.length))
+    .toBe(0);
   await remove();
   await expect(second.getByText('Zatím žádný odevzdaný pokus')).toBeVisible();
 });
